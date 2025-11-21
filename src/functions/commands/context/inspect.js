@@ -1,6 +1,3 @@
-//[Variables]
-const maxContPrevLen = 35; //max characters to preview from message content
-
 module.exports = ({ client, utilsLib, commandsLib, runtimeLib }) => {
   const { wrapWithCatch } = runtimeLib;
   //[Inspect message]

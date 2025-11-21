@@ -150,10 +150,15 @@ module.exports = (context) => {
     if (!desc.startsWith("/")) return desc; //not a command reference
 
     const commandName = desc.slice(1).split(" ")[0];
-    const commandInfo = info.commandDescs[commandName];
-    if (!commandInfo) return "";
-    for (const line of commandInfo) {
-      if (line.includes(desc)) return line.split(" - ")[1];
+    for (const category in info.commandDescs) {
+      const commandInfo = info.commandDescs[category][commandName];
+      if (!commandInfo) continue;
+      for (const line of commandInfo) {
+        if (line.includes(desc)) {
+          let foundDesc = line.split(" - ")[1];
+          if (foundDesc) return foundDesc;
+        }
+      }
     }
     return desc;
   }
@@ -173,6 +178,7 @@ module.exports = (context) => {
               `If you're not using the default help command syntax "help(command.name)", feel free to ignore this warning.`,
             ].join("\n")
           );
+        lines.push(formatTitle(command.name)); //plain top level command
         lines.push(formatCommand([command.name], command.description)); //plain top level command
       }
       //[2+ levels deep] /<command> <subgroup/subcommand> <?>
@@ -230,7 +236,7 @@ function formatTitle(name, desc, context = false) {
   const slash = !context ? "/" : "";
   if (!desc) return `**${slash}${name}**:`;
 
-  const cleanDesc = desc.replace(/ *\([^)]*\)|[.?]+$/g, "").trim(); //remove trailing punctuation & brackets
+  const cleanDesc = desc.replace(/[.?]+$/g, "").trim(); //remove trailing punctuation
   return `**${slash}${name}** - ${cleanDesc}:`;
 }
 function formatCommand(names, desc, context = false) {

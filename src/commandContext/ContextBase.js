@@ -115,7 +115,7 @@ class ContextBase {
     await this.handleError({ message: this.commandError, error, location: "project structure" });
     return null;
   }
-  
+
   //[Get full interaction/message/etc]
   getRaw() {
     return this.#raw;
@@ -177,8 +177,12 @@ class ContextBase {
         return { valid: true };
 
       case "admin": //failsafe (discord perms should be declared in command)
-        if (this.member?.permissions.has(PermissionsBitField.flags.Administrator)) return { valid: true };
+        if (this.member?.permissions.has(PermissionsBitField.Flags.Administrator)) return { valid: true };
         return { valid: false, authError: deny.admin };
+
+      case "mod": //failsafe (discord perms should be declared in command)
+        if (this.member?.permissions.has(PermissionsBitField.Flags.ManageMessages)) return { valid: true };
+        return { valid: false, authError: deny.mod };
 
       default: //check access by user's roles
         if (this._utilsLib.checkAccess(this.user.id, access)) return { valid: true };

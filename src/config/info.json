@@ -9,6 +9,7 @@
     "title": "Access Denied",
     "owner": "Only the bot owner can access this command.",
     "admin": "Only an administrator can access this command.",
+    "mod": "Only someone with the manage messages permission can access this command.",
     "default": "You don't have permission to use this command."
   },
   "errors": {

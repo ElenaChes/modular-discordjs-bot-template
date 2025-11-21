@@ -51,7 +51,6 @@ Provides descriptions of the bot's commands. Optionally, accepts the name of a c
 **Arguments:**
 
 1. <ins>category</ins>: What command category to display.
-
    - type: `Text`
    - choices: change based on server, for example: `All categories` / `Context` / `Home guild` / `Information` / `Test`
 
@@ -101,7 +100,6 @@ Updates or removes the "extra" role to the given role's name.
 **Arguments:**
 
 1.  <ins>role</ins>: What role enables extra commands (across all servers)? Leave empty to clear.
-
     - type: `Role`
 
 > [!NOTE]
@@ -123,7 +121,6 @@ Updates or removes the log channel.
 **Arguments:**
 
 1.  <ins>channel</ins>: Bot's new log channel, leave empty to clear.
-
     - type: `Text channel`
 
 > [!NOTE]
@@ -140,15 +137,10 @@ Updates the bot's presence. Leave all fields empty to reload from the database.
 <img align="right" style="width:250px; height:auto;" src="https://github.com/user-attachments/assets/5c3cf02b-9977-431b-8404-73b980bf88d5" />
 
 1. <ins>activity-type</ins>: What the bot is doing.
-
    - choices: `Playing` / `Listening to` / `Watching` / `Competing in`
-
 2. <ins>activity</ins>: Bot's new activity.
-
    - type: `Text`
-
 3. <ins>status</ins>: Bot's new status.
-
    - choices: `Online` / `Idle` / `Do not disturb` / `Invisible`
 
 > [!NOTE]
@@ -166,7 +158,6 @@ Reloads data from the database. Necessary if one of the documents that get loade
 **Arguments:**
 
 1. <ins>schema</ins>: The database schema to reload.
-
    - type: `Text`
    - choices: change based on existing schemas, for example: `Access` / `Profile`
 
@@ -186,7 +177,6 @@ Updates the bot's state:
 **Arguments:**
 
 1. <ins>state</ins>: State to switch to.
-
    - choices: `Maintenance` / `Sleep` / `Active` | `required`
 
 > [!NOTE]

@@ -38,7 +38,6 @@ module.exports = ({ utilsLib, info, commandsMap }) => {
   utilsLib.getCmdCategories = async (guild) => {
     const { commandCategories } = info;
     const commandPerms = commandsMap?.guildLocked;
-    console.log(commandCategories);
 
     //map checks
     const checks = await Promise.all(
@@ -56,7 +55,6 @@ module.exports = ({ utilsLib, info, commandsMap }) => {
       .map(({ label }) => label)
       .sort((a, b) => a.name.localeCompare(b.name));
 
-    console.log(categories);
     return categories || [];
   };
 };

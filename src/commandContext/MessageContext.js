@@ -45,7 +45,7 @@ class MessageContext extends ContextBase {
   }
 
   //[Parse data to instance]
-  #parseMessageData(message, { commandNames, args }) {
+  #parseMessageData(message, { commandNames, args, attch }) {
     if (this._slashDoesntExist) return; //async check finished?
 
     //command information
@@ -61,7 +61,7 @@ class MessageContext extends ContextBase {
     this.#fetchCommandLogic();
 
     //fill options
-    this.#assignMessageOptions(message, args);
+    this.#assignMessageOptions(message, args, attch);
 
     //fill option getters
     this.#assignMessageGetters(message);
@@ -74,14 +74,18 @@ class MessageContext extends ContextBase {
   #fetchCommandLogic() {
     if (this._slashDoesntExist) return; //async check finished?
 
-    const [lowercase, capitalized1, capitalized2] = this._fullCommandNames;
-    const functionName = lowercase + this._utilsLib.capitalize(capitalized1) + this._utilsLib.capitalize(capitalized2);
+    let functionName = "";
+    const [name1, name2, name3] = this._fullCommandNames;
+    if (name1) functionName += name1.charAt(0) + this._utilsLib.capitalize(name1).slice(1);
+    if (name2) functionName += this._utilsLib.capitalize(name2);
+    if (name3) functionName += this._utilsLib.capitalize(name3);
+
     this._commandsLibsName = functionName;
     this._commandLogic = this._commandsLib[functionName] ?? undefined;
   }
 
   //[Parse arguments]
-  #assignMessageOptions(message, args) {
+  #assignMessageOptions(message, args, attch) {
     if (this._slashDoesntExist) return; //async check finished?
 
     if (!this._commandOptions) return;
@@ -129,7 +133,7 @@ class MessageContext extends ContextBase {
     if (!attachOptions?.length) return; //no error for unnecessary attachments -> treated as mistake
 
     //[Parse attachments]
-    const attachments = Array.from(message.attachments.values());
+    const attachments = attch ?? Array.from(message.attachments.values());
     for (const opt of attachOptions) {
       //get next attachment
       const attachment = attachments.shift();
