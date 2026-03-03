@@ -8,7 +8,10 @@
 </p>
 
 A modular Discord bot template written in Node.js, powered by Discord.js and MongoDB.<br>
-A dynamic and scalable bot featuring server-locked commands, role-based permissions, unified support for slash and plain message commands, and a modular structure designed for scalability and easy customization.
+A dynamic and extensible bot featuring server-locked commands, role-based permissions, unified support for slash and plain message commands, and a modular structure designed for expandability and easy customization.
+
+> [!TIP]
+> To get a fresh copy of this template without fork history, click `Use this template` at the top of the page.
 
 <details>
   <summary><h3>Content</h3></summary>
@@ -132,7 +135,7 @@ Open a MongoDB project if you don't already have one.
 
 ## 3. Environment Variables
 
-Create a `.env` file in the root directory of the project and paste your bot token and MongoDB connection string inside. It should look like this:
+Rename `.env.example` to `.env` in the root directory of the project, then paste your bot token and MongoDB connection string inside. It should look like this:
 
 ```bash
 TOKEN=<Discord bot token>

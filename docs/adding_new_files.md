@@ -147,7 +147,7 @@ Make sure that the folder has a `config.json` and add a description for the new 
 
 ## 3. Command Logic (commandsLib)
 
-Add the command implementations in `sc/functions/commands/` - in a new file or new file in a new folder.
+Add the command implementations in `src/functions/commands/` - in a new file or new file in a new folder.
 
 > [!TIP]
 > Relevant templates: [`commandsLib.js`](../templates/commandsLib.js).
