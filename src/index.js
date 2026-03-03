@@ -3,7 +3,7 @@ const loadStart = new Date();
 //[Imports]
 const chalk = require("chalk").default;
 console.log(chalk.red("Starting bot..."));
-require("dotenv").config({ quiet: true });
+try { process.loadEnvFile(); } catch (_) {}
 //[Access to Discord]
 const { Client, GatewayIntentBits, Partials } = require("discord.js");
 const { Guilds, GuildMembers, GuildMessages, DirectMessages, MessageContent } = GatewayIntentBits;
