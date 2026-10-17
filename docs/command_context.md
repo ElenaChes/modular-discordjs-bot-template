@@ -1,11 +1,11 @@
-# Command Context Class
+# Command Context
 
-The `CommandContext` class provides a unified interface for handling both slash commands and plain message commands, simplifying the development by abstracting interaction details and providing a consistent API for both interaction types.<br>
-It supports native interaction methods such as `reply`, `editReply`, and `deferReply` for slash commands, as well as `update` and `deferUpdate` for component interactions.
+A factory (`createCommandContext`) and subclasses give slash commands, plain messages, help, components, and context menus one consistent API (there is no single class named `CommandContext`).
 
 <details>
   <summary><h3>Content</h3></summary>
   
+- [Subclass overview](#subclass-overview)
 - [Instance Creation](#instance-creation)
   - [Instance Creation Examples](#instance-creation-examples)
 - [Public Methods](#public-methods)
@@ -23,21 +23,25 @@ It supports native interaction methods such as `reply`, `editReply`, and `deferR
 </details>
 <hr>
 
+# Subclass overview
+
+| Class                | Used for                   | Notes                                                            |
+| -------------------- | -------------------------- | ---------------------------------------------------------------- |
+| `InteractionContext` | Slash commands             | Auto-maps `commandsLib` from command path                        |
+| `ComponentContext`   | Buttons, select menus      | Adds `update` / `deferUpdate`, often uses `prepareExecution`     |
+| `ContextMenuContext` | User/message context menus | Requires **`setCommandLogic`** before `runCommand`               |
+| `MessageContext`     | `command.subcommand(args)` | Typing loop instead of a real defer, registration check in `getCommand` |
+| `HelpContext`        | `help(command.subcommand)` | Overrides `runCommand`, no `commandsLib` execution               |
+
+**Autocomplete** never creates a context instance.
+
 # Instance Creation
 
-To create a new instance, use the factory function located in [`src/commandContext/index.js`](../src/commandContext/index.js):
+Create instances with the factory in [`src/commandContext/index.js`](../src/commandContext/index.js):
 
 ```js
-createCommandContext(origin <CONTEXT_ORIGINS option>, raw <interaction/message>, libs <context object>, extra <additional args>);
+createCommandContext(origin <CONTEXT_ORIGINS>, raw <interaction|message>, libs <context>, extra <parsedCommand?>);
 ```
-
-The factory function dynamically creates the appropriate class instance based on the origin and interaction type:
-
-- `InteractionContext` - slash command interaction.
-- `ComponentContext` - button or select menu interaction.
-- `ContextMenuContext` - context menu interaction.
-- `MessageContext` - plain message command call.
-- `HelpContext` - plain message help command call.
 
 ## Instance Creation Examples
 
@@ -52,7 +56,7 @@ if (command?.execute) return command.execute(commandContext);
 Plain message command:
 
 ```js
-const parsedCommand = parseCommand(message);
+const parsedCommand = utilsLib.parseCommand(message);
 if (parsedCommand) commandContext = createCommandContext(CONTEXT_ORIGINS.MessageCreate, message, context, parsedCommand);
 const command = await commandContext.getCommand();
 if (command?.execute) return command.execute(commandContext);
@@ -60,7 +64,7 @@ if (command?.execute) return command.execute(commandContext);
 
 # Public Methods
 
-The base class `ContextBase.js` also provides several public methods:
+On `ContextBase` and subclasses:
 
 ## setAccess
 
@@ -68,7 +72,13 @@ The base class `ContextBase.js` also provides several public methods:
 setAccess(access <string>);
 ```
 
-Sets the command's access level (for example "owner") and returns an error if the user executing the command lacks the required role.
+Sets the command's access level (for example `"owner"`) and returns **`{ valid, authError }`** without replying on its own. `prepareExecution` / `runCommand` send the deny message when access fails.
+
+Supported values include:
+
+- `""` - public (no role check)
+- `"admin"` / `"mod"` - Discord permission checks
+- Any custom access role string from your access document
 
 ## setEphemeral
 
@@ -76,7 +86,7 @@ Sets the command's access level (for example "owner") and returns an error if th
 setEphemeral(hidden <boolean>);
 ```
 
-Sets whether the command's responses should be ephemeral (`true`) or visible to everyone (`false`).
+Sets whether interaction replies should be ephemeral (`true`) or visible to everyone (`false`). In code `hidden` defaults to `true`, and `--silent` / `SILENT=true` force ephemeral replies as well.
 
 > [!NOTE]
 > Responses to plain messages cannot be ephemeral.
@@ -87,25 +97,30 @@ Sets whether the command's responses should be ephemeral (`true`) or visible to 
 setCommandLogic(functionName <string>);
 ```
 
-Define the name of the function in `commandsLib` that holds the logic of this command.
+Sets the `commandsLib` function name that holds this command's logic.
 
 > [!TIP]
-> Useful for <ins>context menus</ins>, since their command names don't correlate to function names.
+> Useful for context menus, since their Discord names do not map to `commandsLib` names automatically.
 
 ## prepareExecution
 
 ```js
-await prepareExecution(access <string>, hidden <boolean>, { userBound <boolean>, roleId <string> });
+await prepareExecution(access <string>, hidden <boolean>, { userBound <boolean>, roleId <string>, ownerOverride <boolean> });
 ```
 
 > [!TIP]
-> Useful for <ins>components</ins>, both to check the button/menu ownership and to be able to implement the logic in the same file as the component declaration.
+> Useful for components - both to check ownership and to keep logic next to the component declaration.
 
-1. Sets `ephemeral` (true -> ephemeral, false -> not ephemeral).
-2. Sets the `access` and checks permissions.
-3. If `userBound` is `true`, verifies whether the user 'owns' the component - whether the message it is attached to was created for this user.
-4. If `roleId` is provided, performs an additional permission check to verify whether the user has the required role.
-5. Returns the class instance if all checks passed, replies with error message otherwise.
+For **components** (and similar flows):
+
+1. Returns **`null`** silently if the bot is asleep (same rule as `getCommand`).
+2. Sets ephemeral from `hidden`.
+3. Runs `setAccess` and replies on failure.
+4. If `userBound`, verifies the user owns the bot message (`getMessageOwner`).
+5. If `roleId` is set, checks the member has that role.
+6. **`ownerOverride`** - bot owner bypasses access, `userBound`, and `roleId`.
+
+Returns **`this`** on success, **`null`** on failure (after replying for access/ownership/role failures, silent for sleep). Call sites often name the result `interaction` - see [Adding New Files](adding_new_files.md#bonus-command-logic-inside-command-declaration).
 
 ## getCommand
 
@@ -113,12 +128,14 @@ await prepareExecution(access <string>, hidden <boolean>, { userBound <boolean>,
 await getCommand();
 ```
 
-Get the command's declaration (where the "execute" sits).<br>
-Returns `null` in the following cases:
+Returns the command **declaration** (with `execute`), or `null` when:
 
-- No declaration was found (can happen with plain message command calls).
-- Bot's state is "sleep".
-- Plain message command arguments weren't valid - an error message is sent by the instance.
+- No matching declaration (plain typo - silent)
+- Slash command not registered in guild/global (`MessageContext` / `HelpContext` run a registration check)
+- Sleep mode (`info.appState === "sleep"`), except `"manageState"` is still allowed to run
+- Missing component declaration - may call **`handleError`** then return `null`
+
+Invalid plain-message arguments are handled later in **`runCommand`**, not here.
 
 ## getRaw
 
@@ -126,53 +143,51 @@ Returns `null` in the following cases:
 getRaw();
 ```
 
-Get the original full interaction/message/etc.
+Returns the original Discord interaction or message.
 
 ## runCommand
 
 ```js
-await runCommand(access <string>, hidden <boolean>,  { defer <boolean>, saveMessage <boolean> });
+await runCommand(access <string>, hidden <boolean>, { defer <boolean>, saveMessage <boolean> });
 ```
 
 > [!TIP]
-> Useful for **slash** commands and **context** menus.
+> Useful for slash commands and context menus.
 
-1. Sets `ephemeral` (true -> ephemeral, false -> not ephemeral).
-2. If `defer` is `true`, defers the interaction. If `saveMessage` is `true` saves the message in the instance.
-3. Sets the `access` and checks permissions.
-4. Runs additional checks if they're defined in extending classes (`MessageContext` runs an argument check).
-5. Executes the command logic if it is found in `commandsLib[functionName]`.
+Defaults: `access = ""`, `hidden = false`, `defer = false`, `saveMessage = false`.
 
-> [!NOTE]
-> Instead of executing the command, `HelpContext` instances override `runCommand` - they only check the `access` permissions and reply with the command's description and options.
+For slash commands and context menus:
+
+1. Sets ephemeral.
+2. Optionally defers (and optionally saves the deferred message).
+3. Checks access - runs subclass pre-checks (`MessageContext` validates parsed args).
+4. Runs the command logic if it was resolved.
+
+**`HelpContext.runCommand(access)`** - override with only `access`, replies with formatted options via `getCmdOptions()`, does not run `commandsLib`.
 
 ## handleError
 
 ```js
-await handleError({ message <string>, error <error>, location <string/object> });
+await handleError({ message <string>, error <error>, location <string|object> });
 ```
 
-Sends a user-friendly error message to the user.<br>
-If an error was passed, it invokes the global error handler to process the error logs.
+Sends a user-friendly error (forces ephemeral where possible). Logs via the global handler when `error` is passed.
 
 ## replyOrEditReply
 
 ```js
-await replyOrEditReply(payload <string/object>);
+await replyOrEditReply(payload <string|object>);
 ```
 
-Replies or editReplies based on whether the interaction was deferred.
-
-> [!TIP]
-> Useful in functions where the interaction can be deferred or not deferred (for example - aid utilities).
+Replies or edits based on whether the interaction was deferred.
 
 # Helper Functions
 
-The `CommandContext` class includes several helper functions located in `commandContext/helpers/`:
+Under `commandContext/helpers/`:
 
-- `argumentValidators.js`: Provides parsing functions for `MessageContext`. These functions convert plain message arguments into proper interaction options and validate them against the expected options for the corresponding slash command.
-- `commandBindings.js`: Used by all classes and saved as `this._helpers` by the base class. This helper contains property assigners for class instances, shared methods, and other utilities.
-- `commandOptions.js`: Parses slash command options for `MessageContext` and `HelpContext`.
+- **`argumentValidators.js`** - plain-message argument parsing and validation.
+- **`commandBindings.js`** - shared bindings and utilities on `this._helpers`.
+- **`commandOptions.js`** - option parsing for `MessageContext` / `HelpContext`, help output, and autocomplete sampling (`getCmdAutocomplete`).
 
 ---
 

@@ -23,7 +23,7 @@ module.exports = ({}) => {
       extraRole: String, //"extra" role for command permissions
       logChannel: String, //Discord channel ID
     },
-    { versionKey: false }
+    { versionKey: false },
   );
 
   //[Register in database]

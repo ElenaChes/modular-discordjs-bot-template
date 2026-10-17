@@ -9,9 +9,8 @@ class InteractionContext extends ContextBase {
   subcommandGroup;
 
   constructor(interaction, libs) {
-    super(libs);
+    super(libs, interaction);
     this.#parseInteractionData(interaction);
-    this._raw = interaction;
   }
 
   //[Parse data to instance]
@@ -53,10 +52,7 @@ class InteractionContext extends ContextBase {
 
   //[Find command's function]
   #fetchCommandLogic() {
-    let functionName = "";
-    if (this.commandName) functionName += this.commandName.charAt(0) + this._utilsLib.capitalize(this.commandName).slice(1);
-    if (this.subcommandGroup) functionName += this._utilsLib.capitalize(this.subcommandGroup);
-    if (this.subcommand) functionName += this._utilsLib.capitalize(this.subcommand);
+    const functionName = this._utilsLib.getCommandsLibFuncName([this.commandName, this.subcommandGroup, this.subcommand]);
     this._commandsLibsName = functionName;
     this._commandLogic = this._commandsLib[functionName] ?? undefined;
   }

@@ -7,8 +7,6 @@ const ContextBase = require("./ContextBase.js");
 const { CONTEXT_TYPES } = require("../config/constants.js");
 let validators; //gets filled later
 let getCmdOptions; //gets filled later
-//errors
-const { errors } = require("../config/info.json");
 const optionNullErr = (pos) => `Argument in position ${pos} can't be \`null\`.`;
 const optionInvalidErr = (pos, arg) => `Argument \`${arg}\` in position ${pos} is invalid.`;
 
@@ -31,7 +29,7 @@ class MessageContext extends ContextBase {
   #users = {};
 
   constructor(message, libs, extra) {
-    super(libs);
+    super(libs, message);
     validators = require("./helpers/argumentValidators.js")(this, libs);
     getCmdOptions = require("./helpers/commandOptions.js")(this, libs).getCmdOptions;
 
@@ -41,7 +39,6 @@ class MessageContext extends ContextBase {
       .then((exists) => (this._slashDoesntExist = !exists));
 
     this.#parseMessageData(message, extra);
-    this._raw = message;
   }
 
   //[Parse data to instance]
@@ -74,12 +71,7 @@ class MessageContext extends ContextBase {
   #fetchCommandLogic() {
     if (this._slashDoesntExist) return; //async check finished?
 
-    let functionName = "";
-    const [name1, name2, name3] = this._fullCommandNames;
-    if (name1) functionName += name1.charAt(0) + this._utilsLib.capitalize(name1).slice(1);
-    if (name2) functionName += this._utilsLib.capitalize(name2);
-    if (name3) functionName += this._utilsLib.capitalize(name3);
-
+    const functionName = this._utilsLib.getCommandsLibFuncName(this._fullCommandNames);
     this._commandsLibsName = functionName;
     this._commandLogic = this._commandsLib[functionName] ?? undefined;
   }
@@ -94,7 +86,7 @@ class MessageContext extends ContextBase {
     //[No arguments needed]
     if (!messageOptions?.length && !attachOptions?.length) {
       //[Received extra arguments]
-      if (args?.length) this.optionsError = errors.msgExtraArgsError;
+      if (args?.length) this.optionsError = this._info.errors.msgExtraArgsError;
       return;
     }
 
@@ -106,7 +98,7 @@ class MessageContext extends ContextBase {
       const arg = argsPassed.shift();
       if (!arg) {
         if (opt.required) {
-          this.optionsError = errors.msgArgsError;
+          this.optionsError = this._info.errors.msgArgsError;
           return;
         }
         break;
@@ -125,7 +117,7 @@ class MessageContext extends ContextBase {
     }
     //[Received extra arguments]
     if (argsPassed.length) {
-      this.optionsError = errors.msgExtraArgsError;
+      this.optionsError = this._info.errors.msgExtraArgsError;
       return;
     }
 
@@ -139,7 +131,7 @@ class MessageContext extends ContextBase {
       const attachment = attachments.shift();
       if (!attachment) {
         if (opt.required) {
-          this.optionsError = errors.msgAttachError;
+          this.optionsError = this._info.errors.msgAttachError;
           return;
         }
         break;

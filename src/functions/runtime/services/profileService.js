@@ -7,13 +7,17 @@ const Profile = mongoose.model("Profile");
 module.exports = ({ client, runtimeLib }) => {
   //[Find this bot's profile]
   runtimeLib.findBotProfile = async () => {
-    return await Profile.findOne({ botID: client.user.id });
+    return await Profile.findOne({ botID: client.user.id }).lean();
+  };
+  //[Find all profiles]
+  runtimeLib.findAllProfiles = async () => {
+    return await Profile.find().lean();
   };
   //[Find profile or create default]
   runtimeLib.findOrCreateProfile = async () => {
-    let profile = await Profile.findOne({ botID: client.user.id });
-    if (!profile) {
-      profile = await Profile.create({
+    let profileObject = await runtimeLib.findBotProfile();
+    if (!profileObject) {
+      profileObject = await Profile.create({
         botID: client.user.id,
         botLabel: "test",
         presence: {
@@ -23,8 +27,9 @@ module.exports = ({ client, runtimeLib }) => {
         },
       });
     }
-    return profile;
+    return profileObject;
   };
+
   //[Update fields in profile]
   runtimeLib.updateBotProfile = async (update) => {
     return await Profile.updateOne({ botID: client.user.id }, update);

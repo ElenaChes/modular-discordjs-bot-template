@@ -2,10 +2,9 @@
 const { ActivityType } = require("discord.js");
 const { ACTIVITY_LABELS, STATUS_LABELS, STATE_CONFIG } = require("../../../config/constants");
 //[Variables]
-const reloadCooldown = { time: 10, unit: "minutes" }; //cool-down on /manage commands reload
+const reloadCooldown = { time: 10, unit: "minutes" }; //cool-down on [/manage commands reload]
 
-module.exports = ({ client, utilsLib, commandsLib, runtimeLib, info }) => {
-  const { wrapWithCatch } = runtimeLib;
+module.exports = ({ utilsLib, commandsLib, runtimeLib: { wrapWithCatch }, runtimeLib, info }) => {
   //[/manage commands loaded]
   commandsLib.manageCommandsLoaded = wrapWithCatch(
     async function manageCommandsLoaded(interaction) {
@@ -15,7 +14,7 @@ module.exports = ({ client, utilsLib, commandsLib, runtimeLib, info }) => {
       //[Reply]
       await utilsLib.sendWithEphemeralToggle(interaction, msg);
     },
-    { errorMsg: "Couldn't find my loaded commands.", fileName: __filename }
+    { errorMsg: "Couldn't find my loaded commands.", fileName: __filename },
   );
   //[/manage commands reload]
   commandsLib.manageCommandsReload = wrapWithCatch(
@@ -27,7 +26,7 @@ module.exports = ({ client, utilsLib, commandsLib, runtimeLib, info }) => {
       //[Cooldown didn't pass]
       if (now < nextLoad) {
         const readyTime = utilsLib.unixFormat("relative", { date: nextLoad });
-        return await interaction.reply(`Can't load commands, I loaded my commands recently...\nTry again ${readyTime}.`);
+        return await interaction.editReply(`Can't load commands, I loaded my commands recently...\nTry again ${readyTime}.`);
       }
       //[Reload]
       const logs = await runtimeLib.registerCommands(true);
@@ -37,81 +36,140 @@ module.exports = ({ client, utilsLib, commandsLib, runtimeLib, info }) => {
       //[Reply]
       await utilsLib.sendWithEphemeralToggle(interaction, msg);
     },
-    { errorMsg: "Couldn't reload my commands.", fileName: __filename }
+    { errorMsg: "Couldn't reload my commands.", fileName: __filename },
   );
 
-  //[/manage reload-database]
-  commandsLib.manageReloadDatabase = wrapWithCatch(
-    async function manageReloadDatabase(interaction) {
+  //[/manage database export]
+  commandsLib.manageDatabaseExport = wrapWithCatch(
+    async function manageDatabaseExport(interaction) {
       const schema = interaction.options.getString("schema");
-      const validChoice = info.schemaNames.find(({ name, value }) => name === schema || value === schema);
-      if (!validChoice) return interaction.reply(`"${schema}" isn't a valid schema option.`);
+      let schemasInfo = [];
+      //single schema
+      if (schema) {
+        const schemaInfo = utilsLib.getSchemaInfo(schema);
+        if (schemaInfo.error) return await interaction.editReply(schemaInfo.error);
+        schemasInfo.push(schemaInfo);
+      }
+      //all schemas
+      else schemasInfo = info.schemaNames;
+
+      //[Get data]
+      const getters = {
+        access: runtimeLib.findAllAccess,
+        profile: runtimeLib.findAllProfiles,
+      };
+      const errors = [];
+      let files = [];
+      for (const { value } of schemasInfo) {
+        if (!(value in getters)) {
+          errors.push(`Unknown schema: ${value}`);
+          continue;
+        }
+        const data = await getters[value]();
+        const attachment = utilsLib.makeJSONAttachment(data, `bot.${value}`);
+        files.push(attachment);
+      }
+      files = files.filter(Boolean);
+      const errorText = errors.length ? `\n> Errors:\n${errors.join("\n> ")}` : "";
+
+      //[Reply]
+      const content = files.length ? `Here's my data:${errorText}` : `No data found to export.${errorText}`;
+      await utilsLib.sendWithEphemeralToggle(interaction, { content, files });
+    },
+    { errorMsg: "Couldn't find my data.", fileName: __filename },
+  );
+  //[/manage database reload]
+  commandsLib.manageDatabaseReload = wrapWithCatch(
+    async function manageDatabaseReload(interaction) {
+      const schema = interaction.options.getString("schema");
+      const schemaInfo = utilsLib.getSchemaInfo(schema);
+      if (schemaInfo.error) return await interaction.editReply(schemaInfo.error);
 
       //[Reload based on schema]
       let executeTime;
-      switch (schema) {
+      switch (schemaInfo.value) {
         case "access":
           executeTime = await runtimeLib.loadAccess();
           break;
         default:
-          executeTime = await runtimeLib.loadDatabase(schema);
+          executeTime = await runtimeLib.loadDatabase(schemaInfo.value);
           break;
       }
-      if (!executeTime) return await interaction.reply(`Couldn't reload data from \`${validChoice.name}\`.`);
+      if (!executeTime) return await interaction.editReply(`Couldn't reload data from \`${schemaInfo.name}\`.`);
 
       //[Reply]
-      const msg = `Reloaded data from \`${validChoice.name}\`.\nLoad time: \`${executeTime}\`.`;
+      const msg = `Reloaded data from \`${schemaInfo.name}\`.\nLoad time: \`${executeTime}\`.`;
       await utilsLib.sendWithEphemeralToggle(interaction, msg);
     },
-    { errorMsg: "Couldn't reload my database.", fileName: __filename }
+    { errorMsg: "Couldn't reload my database.", fileName: __filename },
   );
 
   //[/manage extra check]
   commandsLib.manageExtraCheck = wrapWithCatch(
     async function manageExtraCheck(interaction) {
-      const msg = info.extraRole ? `My extra role should be called "${info.extraRole}".` : "I have no extra role set-up.";
+      let msg;
+      if (info.extraRole) msg = `My extra role should be called "${info.extraRole}".`;
+      else {
+        const commandRef = await utilsLib.fetchCommandRef("manage extra update", { guild: interaction.guild });
+        msg = `I have no extra role set-up. Use ${commandRef} to set one.`;
+      }
 
       //[Reply]
       await utilsLib.sendWithEphemeralToggle(interaction, msg);
     },
-    { errorMsg: "Couldn't find my extra role.", fileName: __filename }
+    { errorMsg: "Couldn't find my extra role.", fileName: __filename },
   );
   //[/manage extra update]
   commandsLib.manageExtraUpdate = wrapWithCatch(
     async function manageExtraUpdate(interaction) {
       const role = interaction.options.getRole("role");
+      if (role && role.name === info.extraRole) {
+        return await interaction.editReply(`"${info.extraRole}" is already my extra role.`);
+      }
+
+      //[Update database]
       info.extraRole = role ? role.name : null;
       await runtimeLib.updateBotProfile(role ? { extraRole: info.extraRole } : { $unset: { extraRole: 1 } });
-      const msg = role ? `Extra role updated to "${info.extraRole}".` : `Removed extra role.`;
+      const msg = role ? `Extra role updated to "${info.extraRole}".` : "Removed extra role.";
 
       //[Reply]
       await utilsLib.sendWithEphemeralToggle(interaction, msg);
     },
-    { errorMsg: "Couldn't update my extra role.", fileName: __filename }
+    { errorMsg: "Couldn't update my extra role.", fileName: __filename },
   );
 
   //[/manage log-channel check]
   commandsLib.manageLogChannelCheck = wrapWithCatch(
     async function manageLogChannelCheck(interaction) {
-      const msg = info.logChannel ? `My log channel is <#${info.logChannel}>.` : "I have no log channel set-up.";
+      let msg;
+      if (info.logChannel) msg = `My log channel is <#${info.logChannel}>.`;
+      else {
+        const commandRef = await utilsLib.fetchCommandRef("manage log-channel update", { guild: interaction.guild });
+        msg = `I have no log channel set-up. Use ${commandRef} to set one.`;
+      }
 
       //[Reply]
       await utilsLib.sendWithEphemeralToggle(interaction, msg);
     },
-    { errorMsg: "Couldn't find my log channel.", fileName: __filename }
+    { errorMsg: "Couldn't find my log channel.", fileName: __filename },
   );
   //[/manage log-channel update]
   commandsLib.manageLogChannelUpdate = wrapWithCatch(
     async function manageLogChannelUpdate(interaction) {
       const channel = interaction.options.getChannel("channel");
+      if (channel && channel.id === info.logChannel) {
+        return await interaction.editReply(`${channel} is already my log channel.`);
+      }
+
+      //[Update database]
       info.logChannel = channel ? channel.id : null;
       await runtimeLib.updateBotProfile(channel ? { logChannel: channel.id } : { $unset: { logChannel: 1 } });
-      const msg = channel ? `Log channel updated to ${channel}.` : `Removed log channel.`;
+      const msg = channel ? `Log channel updated to ${channel}.` : "Removed log channel.";
 
       //[Reply]
       await utilsLib.sendWithEphemeralToggle(interaction, msg);
     },
-    { errorMsg: "Couldn't update my log channel.", fileName: __filename }
+    { errorMsg: "Couldn't update my log channel.", fileName: __filename },
   );
 
   //[/manage presence]
@@ -119,22 +177,26 @@ module.exports = ({ client, utilsLib, commandsLib, runtimeLib, info }) => {
     async function managePresence(interaction) {
       const profile = await runtimeLib.findBotProfile();
       const { activity: defaultActivity, activityType: defaultType, status: defaultStatus } = profile.presence;
-      const presence = {
-        activityType: interaction.options.getInteger("activity-type") ?? defaultType,
-        activity: interaction.options.getString("activity") ?? defaultActivity,
-        status: interaction.options.getString("status") ?? defaultStatus,
-      };
+      const activity = interaction.options.getString("activity") ?? defaultActivity;
+      const activityType = interaction.options.getInteger("activity-type") ?? defaultType;
+      const status = interaction.options.getString("status") ?? defaultStatus;
+      const presence = { activity, activityType, status };
 
-      await runtimeLib.updateBotProfile({ presence });
+      //[Check new data]
+      const refresh = activity === defaultActivity && activityType === defaultType && status === defaultStatus; //no new data
+      if (!refresh) await runtimeLib.updateBotProfile({ presence });
+
+      //[Refresh presence]
       await runtimeLib.refreshPresence(presence);
-      const activityLabel = ACTIVITY_LABELS[presence.activityType];
-      const statusLabel = STATUS_LABELS[presence.status];
-      const msg = `Presence updated: ${activityLabel} ${presence.activity}, ${statusLabel}.`;
+      const action = refresh ? "refreshed" : "updated";
+      const activityLabel = ACTIVITY_LABELS[activityType];
+      const statusLabel = STATUS_LABELS[status];
+      const msg = `Presence ${action}: ${activityLabel} \`${activity}\`, ${statusLabel}.`;
 
       //[Reply]
       await utilsLib.sendWithEphemeralToggle(interaction, msg);
     },
-    { errorMsg: "Couldn't update my presence.", fileName: __filename }
+    { errorMsg: "Couldn't update my presence.", fileName: __filename },
   );
 
   //[/manage state]
@@ -165,6 +227,6 @@ module.exports = ({ client, utilsLib, commandsLib, runtimeLib, info }) => {
       const replied = await utilsLib.replyIfNotPlain(msg, interaction, { check, toggle });
       if (!replied) interaction.message.react("👍");
     },
-    { errorMsg: "Couldn't change state.", fileName: __filename }
+    { errorMsg: "Couldn't change state.", fileName: __filename },
   );
 };

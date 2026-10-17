@@ -2,6 +2,9 @@
 const chalk = require("chalk").default;
 
 module.exports = ({ utilsLib }) => {
+  //[Zero-width space]
+  utilsLib.emptyChar = "\u200b";
+
   //[Capitalizes first letter] -> depending on type, explanation in function
   utilsLib.capitalize = (text) => {
     if (!text) return "";
@@ -34,6 +37,9 @@ module.exports = ({ utilsLib }) => {
     const capitalizedText = text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
     return capitalizedText;
   };
+
+  //[Uncapitalizes first letter]
+  utilsLib.uncapitalize = (text) => text?.charAt(0)?.toLowerCase() + text?.slice(1);
 
   //[Add s to word if needed]
   utilsLib.endPlural = (text, amount) => {
@@ -88,5 +94,7 @@ module.exports = ({ utilsLib }) => {
   //[Wrap in a code block]
   utilsLib.codeBlock = (msg, code = "") => `\`\`\`${code}\n${msg}\n\`\`\``;
   utilsLib.ansiBlock = (msg) => utilsLib.codeBlock(msg, "ansi");
+
+  //[Normalize new lines]
+  utilsLib.normalizeNewLines = (text = "") => text?.replaceAll("\\n", "\n")?.replaceAll("\r", "\n")?.replace(/[ \t]+\n/g, "\n"); //prettier-ignore
 };
- 

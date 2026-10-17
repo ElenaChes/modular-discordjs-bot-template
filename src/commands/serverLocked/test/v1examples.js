@@ -17,7 +17,7 @@ module.exports = ({ utilsLib }) => ({
     /*https://www.discordjs.guide/legacy/interactive-components/select-menus*/
     .addSubcommand((subcommand) => subcommand.setName("select-menu").setDescription("Get a Select Menu component."))
     .addSubcommand((subcommand) =>
-      subcommand.setName("multi-select").setDescription("Get a User Select Menu component with multi-select.")
+      subcommand.setName("multi-select").setDescription("Get a User Select Menu component with multi-select."),
     ),
 
   async execute(commandContext) {

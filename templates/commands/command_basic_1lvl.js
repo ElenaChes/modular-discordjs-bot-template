@@ -9,7 +9,7 @@ module.exports = ({ utilsLib /*, client, info, etc... */ }) => ({
   data: new SlashCommandBuilder().setName("<COMMAND>").setDescription("<DESCRIPTION>"),
 
   async autocomplete(interaction) {
-    const focusedValue = interaction.options.getFocused()?.toLowerCase();
+    const focusedValue = interaction.options.getFocused()?.toLowerCase() ?? "";
 
     //autocomplete logic (conditional filtering, adding choices, etc)
     const availableChoices = [
@@ -17,11 +17,10 @@ module.exports = ({ utilsLib /*, client, info, etc... */ }) => ({
     ];
 
     //[Filter as user types]
-    const suggestions = availableChoices?.filter(({ name }) => name.toLowerCase().startsWith(focusedValue));
-    await interaction.respond(suggestions.length ? suggestions : [{ name: "No matches", value: "none" }]);
-  }, //no try/catch necessary -> wrapped with catch during load
-
+    const suggestions = utilsLib.filterOptions(availableChoices, focusedValue /*, { max: 25 }*/);
+    await interaction.respond(suggestions);
+  },
   async execute(commandContext) {
     await commandContext.runCommand(access, hidden); //add { defer: true } to defer
-  }, //no try/catch necessary -> wrapped with catch during load
+  },
 });

@@ -14,7 +14,8 @@ module.exports = ({ utilsLib }) => ({
     //[Reply]
     await interaction.channel.send(filteredPayload);
     if (utilsLib.isComponentsV2(interaction.message)) {
-      await interaction.update({ components: [utilsLib.makeTextDisplay("Displayed message.")], ...utilsLib.useV2 });
-    } else await interaction.update({ content: "Displayed message.", embeds: [], components: [] });
+      const textDisplay = utilsLib.makeTextDisplay("Displayed message.");
+      await interaction.update({ components: [textDisplay], attachments: [], ...utilsLib.useV2 });
+    } else await interaction.update({ content: "Displayed message.", embeds: [], components: [], attachments: [] });
   },
 });

@@ -1,6 +1,5 @@
 //[Imports]
 const { Events } = require("discord.js");
-const { version } = require("../../config/info.json");
 
 //[clientReady]: Runs when bot comes online
 module.exports = {
@@ -17,19 +16,19 @@ module.exports = {
     await runtimeLib.updateLoadTime();
 
     //[Bot is online]
-    const botVersion = version ? ` v${version}` : "";
+    const fullBotName = info.version ? `${client.user.tag} v${info.version}` : client.user.tag;
     utilsLib.logTime("App", "Online");
 
     //[Notify that bot is online]
     const { consoleMsg: consoleTimes, discordMsg: discordTimes } = utilsLib.dualColorMsg(formatTimes(load.times), "cyan");
     console.log(consoleTimes);
-    console.log(utilsLib.colorMsg(`Logged in as ${client.user.tag}${botVersion}!`, "green"));
+    console.log(utilsLib.colorMsg(`Logged in as ${fullBotName}!`, "green"));
     if (info.logChannel) {
-      const logChannel = client.channels.cache.get(info.logChannel);
+      const logChannel = await utilsLib.fetchChannel(info.logChannel);
       if (logChannel && load.logs) {
         await logChannel.send(utilsLib.ansiBlock(load.logs));
         if (commandLogs) await logChannel.send(utilsLib.ansiBlock(commandLogs));
-        const loginMsg = utilsLib.colorDiscMsg(`${client.user.tag} v${version} is online.`, "green");
+        const loginMsg = utilsLib.colorDiscMsg(`${fullBotName} is online.`, "green");
         await logChannel.send(utilsLib.ansiBlock(discordTimes + "\n" + loginMsg));
       }
     }

@@ -13,7 +13,7 @@ The bot includes logging and error handling systems that allow you to send infor
   - [Examples](#examples)
     - [Example 1: Immediate Execution](#example-1-immediate-execution)
     - [Example 2: Awaiting Another Handler](#example-2-awaiting-another-handler)
-    - [Example 2: Timestamp With No Execution Time](#example-2-timestamp-with-no-execution-time)
+    - [Example 3: Timestamp With No Execution Time](#example-3-timestamp-with-no-execution-time)
   - [How to Read These Logs](#how-to-read-these-logs)
 - [Error Handling](#error-handling)
   - [Regular try/catch.](#regular-trycatch)
@@ -56,8 +56,8 @@ await runtimeLib.handleLog({ consoleMsg <string>, discordMsg <string> });
 
 While:
 
-- **consoleMsg**: Gets printed in the console and get used as a fallback if `discordMsg` wasn't passed.
-- **discordMsg**: Gets sent in the Discord log-channel.
+- **consoleMsg**: Printed to the console, used as fallback if `discordMsg` is omitted.
+- **discordMsg**: Sent to the log channel inside **`ansiBlock(discordMsg || consoleMsg)`**. Errors use **`codeBlock`** in `handleError` instead.
 
 > [!TIP]
 > Logs are useful for notifying you about events or information that are not necessarily errors.
@@ -68,10 +68,10 @@ For ease of use, you can use one of the following functions to color text for lo
 //create both a consoleMsg and discordMsg
 const { consoleMsg, discordMsg } = utilsLib.dualColorMsg(msg, "<Valid chalk color>");
 
-//create only a discordMsg
+//console only
 const consoleMsg = utilsLib.colorMsg(msg, "<Valid chalk color>");
 
-//create only a discordMsg
+//Discord ansi coloring only
 const discordMsg = utilsLib.colorDiscMsg(msg, "<Valid chalk color>");
 ```
 
@@ -92,14 +92,14 @@ console.log(utilsLib.colorMsg(msg, "red"));
 
 # Loading Logs (logTime)
 
-The `utilsLib.logTime` function is used to log processes during the bot's loading phase. It helps identify bottlenecks and track execution times for handlers and other processes.
+`utilsLib.logTime` logs processes during the bot's loading phase so you can spot bottlenecks and track handler times. It only works while `context.load` exists - after `clientReady` deletes that object, further `logTime` calls do nothing. When configured, the load table is sent to the log channel as an ANSI code block.
 
 ```js
 utilsLib.logTime(name <string>, type <string>, start <optional Date>, actual <optional Date>);
 ```
 
 - **name:** A short, descriptive name for the process being logged.
-- **type:** The type of process (for example "Handler", "Ready", "Online").
+- **type:** The type of process (for example "Handler", "Ready", "Online"). The **first character** becomes the row prefix (`Handler` -> `H]`, `Online` -> `O]`, `Connect` -> `C]`).
 - **start** (Optional): The time when the process began execution. If no start is given, logs the current time as a simple timestamp.
 - **actual** (Optional): The time when the process actually started, if it was waiting for another process to complete.
 
@@ -123,7 +123,7 @@ Gets added to the logs as:
 0======================================0
 |T]_Name___|_Ready/Done__|_Exec_/Idle__|
 |==========|=============|=============|
-|H]_Comps__|_1.09s/1.1s__|_4ms_________|
+|H]_Comps__|_376ms/379ms_|_3ms_________|
 0======================================0
 ```
 
@@ -147,11 +147,11 @@ Gets added to the logs as:
 0======================================0
 |T]_Name___|_Ready/Done__|_Exec_/Idle__|
 |==========|=============|=============|
-|H]_Comms__|_1.08s/3.05s_|_18ms_/1.95s_|
+|H]_Comms__|_364ms/1.71s_|_25ms_/1.32s_|
 0======================================0
 ```
 
-### Example 2: Timestamp With No Execution Time
+### Example 3: Timestamp With No Execution Time
 
 ```js
 utilsLib.logTime("App", "Online");
@@ -163,9 +163,12 @@ Gets added to the logs as:
 0======================================0
 |T]_Name___|_Ready/Done__|_Exec_/Idle__|
 |==========|=============|=============|
-|O]_App____|_______4.24s_|_____________|
+|O]_App____|_______5.34s_|_____________|
 0======================================0
 ```
+
+> [!NOTE]
+> Timings in the tables below are **illustrative**, your output will differ.
 
 Together, all the logs look like this:
 
@@ -175,17 +178,17 @@ Together, all the logs look like this:
 |======================================|
 |T]_Name___|_Ready/Done__|_Exec_/Idle__|
 |==========|=============|=============|
-|P]_App____|_______1.07s_|_____________|
-|H]_Events_|_1.08s/1.09s_|_18ms________|
-|H]_Comps__|_1.09s/1.1s__|_4ms_________|
-|L]_App____|_______1.1s__|_____________|
-|R]_App____|_______2.15s_|_____________|
-|C]_DB_____|_1.07s/2.63s_|_1.55s_______|
-|H]_Access_|_1.08s/3.03s_|_407ms/1.55s_|
-|H]_Comms__|_1.08s/3.05s_|_18ms_/1.95s_|
-|H]_DB_____|_2.15s/3.28s_|_227ms/897ms_|
-|R]_Comms__|_3.28s/4.11s_|_832ms/0ms___|
-|O]_App____|_______4.24s_|_____________|
+|P]_App____|_______363ms_|_____________|
+|H]_Events_|_364ms/375ms_|_11ms________|
+|H]_Comps__|_376ms/379ms_|_3ms_________|
+|L]_App____|_______380ms_|_____________|
+|C]_DB_____|_363ms/1.44s_|_1.08s_______|
+|H]_Access_|_364ms/1.68s_|_243ms/1.08s_|
+|H]_Comms__|_364ms/1.71s_|_25ms_/1.32s_|
+|R]_App____|_______3.72s_|_____________|
+|H]_DB_____|_3.72s/3.78s_|_60ms_/0ms___|
+|R]_Comms__|_3.78s/5.28s_|_1.49s/0ms___|
+|O]_App____|_______5.34s_|_____________|
 0======================================0
 ```
 
@@ -195,10 +198,10 @@ Each row represents a process, showing its start time, end time, execution time,
 
 Translation of a few rows for example:
 
-- **Row 3:** Components handler - started at `1.09s`, finished at `1.1s`, total execution time: `4ms`.
-- **Row 6:** Database connection - started at `1.07s`, finished at `2.63s`, total execution time: `1.55s`.
-- **Row 8:** Commands handler - ready to start `1.08s`, finished at `3.05s`, total execution time: `18ms`, was idle for: `1.95s`.
-- **Row 11:** App went online at `4.24s`.
+- **Row 3:** Components handler - started at `376ms`, finished at `379ms`, total execution time: `3ms`.
+- **Row 6:** Database connection - started at `363ms`, finished at `1.44s`, total execution time: `1.08s`.
+- **Row 8:** Commands handler - ready to start `364ms`, finished at `1.71s`, total execution time: `25ms`, was idle for: `1.32s`.
+- **Row 11:** App went online at `5.34s`.
 
 > [!NOTE]
 > The app also logs time via `console.time("Load time")` and `console.timeEnd("Load time")`, which include additional actions after the bot is online so they display a slightly longer load time.
@@ -207,9 +210,15 @@ Translation of a few rows for example:
 
 The bot includes several built-in error handling mechanisms to ensure that users receive friendly error messages while the bot owner receives detailed error logs in the `log channel`.
 
-## Regular try/catch.
+Use a normal try/catch, or one of these wrappers:
 
-Not much to add here, anything that needs a catch has it.
+```js
+runtimeLib.wrapWithCatch(fn <function>, { errorMsg <string>, fileName <__filename path> });
+```
+
+```js
+runtimeLib.plainWrapWithCatch(fn <function>, { fileName <__filename path> });
+```
 
 ## Execute and Autocomplete Function Wrapping
 
@@ -217,24 +226,25 @@ Command and component `execute` functions get wrapped with the `runtimeLib.wrapW
 Similarly, command `autocomplete` functions get wrapped in `runtimeLib.plainWrapWithCatch`.
 
 > [!IMPORTANT]
-> In other words, manual try/catch blocks inside `execute` and `autocomplete` functions are unnecessary unless you want to handle specific errors directly.
+> In other words, manual try/catch inside `execute` and `autocomplete` is unnecessary unless you want to handle specific errors yourself.
 
 > [!NOTE]
 > The `runtimeLib.wrapWithCatch` wrapper uses the <ins>command context</ins> instance's error handler, while `runtimeLib.plainWrapWithCatch` relies on the <ins>global error handler</ins>, allowing it to work even in scopes without a command context instance.
 
 ## Command Logic Wrapping
 
-Command logic in commandsLib (`scr/functions/commands/`) can be wrapped in a try/catch wrapper like so:
+Command logic in `commandsLib` (`src/functions/commands/`) can be wrapped in a try/catch wrapper like so:
 
 ```js
-const { wrapWithCatch } = runtimeLib;
-//[/commandName]
-commandsLib.commandName = wrapWithCatch(
-  async function commandName(interaction) {
-    //command logic...
-  },
-  { errorMsg: "Custom user friendly error.", fileName: __filename }
-);
+module.exports = ({ client, utilsLib, commandsLib, runtimeLib: { wrapWithCatch }, info: { color }, info }) => {
+  //[/commandName]
+  commandsLib.commandName = wrapWithCatch(
+    async function commandName(interaction) {
+      //command logic...
+    },
+    { errorMsg: "Custom user friendly error.", fileName: __filename },
+  );
+};
 ```
 
 Ensure that `commandsLib.commandName` matches the function's name:
@@ -243,15 +253,20 @@ Ensure that `commandsLib.commandName` matches the function's name:
 - Function's actual name: Used in the wrapper to name the function that threw the error.
 
 > [!NOTE]
-> The try/catch wrappers can be found in [`error.js`](../src/functions/runtime/core/error.js).<br>
+> `wrapWithCatch` passes the context instance as the first argument (often named `interaction` - see [Adding New Files](adding_new_files.md#bonus-command-logic-inside-command-declaration)). Wrappers live in runtimeLib's [`error.js`](../src/functions/runtime/core/error.js).
 
 ## Error Event Listeners
 
-The bot has built-in error events listeners such as:
+Built-in listeners live under `src/events/`:
 
-- Discord.js client error (`error.js`)
-- Database events (`disconnected.js`, `error.js`)
-- Process events (`uncaughtException.js`, `unhandledRejection.js`)
+- **Client** - Discord client errors (`client/error.js`). `interactionCreate` also has an outer try/catch
+- **Database** - Mongoose connection logs/errors (`database/error.js`, `connecting.js`, `disconnected.js`)
+- **Process** - `uncaughtException`, `unhandledRejection`. `SIGINT` / `SIGHUP` call **`closeMongoose()`** from [`shutdown.js`](../src/functions/runtime/core/shutdown.js)
+
+Command registration failures in `registerCommands.js` go through **`handleError`**.
+
+> [!NOTE]
+> Command and component `execute`/`autocomplete` are wrapped automatically (see above). Everywhere else, use `wrapWithCatch`, `plainWrapWithCatch`, or your own try/catch.
 
 ## Command Context Error Handler
 
@@ -277,7 +292,7 @@ await commandContext.handleError({ message: msg });
 try {
   //code that might throw
 } catch (error) {
-  commandContext.handleError({ error, location: __filename });
+  await commandContext.handleError({ error, location: __filename });
 }
 
 //full location
@@ -296,7 +311,7 @@ await runtimeLib.handleError(error <error>, location <string/object>, { crash <b
 - **error**: Full error instance.
 - **location**: Either a file name, or an object containing the file name and function name `{ fileName, fnName }`.
 - **crash**: Is the bot going offline after this log?
-- **unhandled**: Was the error caught by `uncaughtException.js`/`unhandledException.js`?
+- **unhandled**: Was the error caught by `uncaughtException.js` / `unhandledRejection.js`?
 - **guild**: The guild of the interaction that threw (only relevant if the error came from an interaction).
 - **user**: The user of the interaction that threw (only relevant if the error came from an interaction).
 
@@ -317,15 +332,8 @@ try {
   await runtimeLib.handleError(error, __filename, { guild: interaction.guild, user: interaction.user });
 }
 
-//uncaughtException.js
-module.exports = {
-  name: "uncaughtException",
-  async execute(error, origin, { runtimeLib }) {
-    await runtimeLib.closeMongoose();
-    await runtimeLib.handleError(error, __filename, { crash: true, unhandled: true });
-    process.exit(1);
-  },
-};
+//uncaughtException.js - closes mongoose, logs with crash: true, exits
+//unhandledRejection.js - handleError(reason, …, { unhandled: true }) only (no closeMongoose / exit)
 ```
 
 ---

@@ -7,9 +7,8 @@ class ContextMenuContext extends ContextBase {
   commandName;
 
   constructor(interaction, libs) {
-    super(libs);
+    super(libs, interaction);
     this.#parseInteractionData(interaction);
-    this._raw = interaction;
   }
 
   //[Parse data to instance]
@@ -20,8 +19,6 @@ class ContextMenuContext extends ContextBase {
 
     //context information
     this._helpers.assignInteractionProps(interaction);
-    this.isUserContextMenuCommand = () => interaction.isUserContextMenuCommand();
-    this.isMessageContextMenuCommand = () => interaction.isMessageContextMenuCommand();
     if (interaction.isUserContextMenuCommand()) this.targetUser = interaction.targetUser;
     else if (interaction.isMessageContextMenuCommand()) this.targetMessage = interaction.targetMessage;
 

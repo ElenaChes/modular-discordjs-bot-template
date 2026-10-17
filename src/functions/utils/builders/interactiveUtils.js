@@ -2,15 +2,12 @@
 const { ButtonBuilder, StringSelectMenuBuilder, UserSelectMenuBuilder } = require("discord.js");
 const { RoleSelectMenuBuilder, MentionableSelectMenuBuilder, ChannelSelectMenuBuilder } = require("discord.js");
 const { ButtonStyle, ChannelType, ActionRowBuilder } = require("discord.js");
+//[Variables]
+const { MAX_LEN_LABEL, MAX_LEN_PLACEHOLDER, MAX_MENU_OPTIONS, MAX_COMPS_IN_ROW } = require("../../../config/constraints.json");
 
 module.exports = ({ utilsLib }) => {
-  const MAX_LEN_LABEL = 80;
-  const MAX_LEN_PLACEHOLDER = 100;
-  const MAX_MENU_OPTIONS = 25;
-  const MAX_COMPS_IN_ROW = 5;
-
   //[Build custom button]
-  utilsLib.makeButton = (label, { customId = null, url = null, style, emoji, disabled = false }) => {
+  utilsLib.makeButton = (label, { customId = null, url = null, style, emoji, disabled = false } = {}) => {
     if (label?.length > MAX_LEN_LABEL)
       utilsLib.warn("makeButton", `Received label of length ${label.length} (max ${MAX_LEN_LABEL}).`);
 
@@ -43,8 +40,10 @@ module.exports = ({ utilsLib }) => {
       menu.setPlaceholder(placeholder.slice(0, MAX_LEN_PLACEHOLDER));
     }
     //min & max
-    if (minValues) menu.setMinValues(Math.max(1, minValues));
-    if (maxValues) menu.setMaxValues(Math.min(maxValues, options?.length ?? maxValues, MAX_MENU_OPTIONS));
+    menu.setMinValues(Math.max(0, minValues));
+    if (!options || options?.length) {
+      menu.setMaxValues(Math.min(maxValues, options?.length ?? maxValues, MAX_MENU_OPTIONS));
+    }
 
     //options (for StringSelect)
     if (options?.length && menu.addOptions) {
@@ -68,9 +67,17 @@ module.exports = ({ utilsLib }) => {
     return row;
   };
 
+  //[Build custom action row with link button]
+  utilsLib.makeLinkRow = (label, url) => {
+    if (!url) return null;
+    const linkButton = utilsLib.makeButton(label || "Link", { url });
+    return [utilsLib.makeRow([linkButton])];
+  };
+
   //[Remove components from message payload]
-  utilsLib.stripCompsFromPayload = ({ content, embeds, components, flags }, customIds = []) => {
-    if (!components?.length) return { content, embeds, components: [], flags }; //failsafe
+  utilsLib.stripCompsFromPayload = ({ content, embeds, components, flags, attachments, files } = {}, customIds = []) => {
+    files ??= [...(attachments?.values() ?? [])];
+    if (!components?.length) return { content, embeds, components: [], flags, files }; //failsafe
 
     //filter out the buttons
     const filteredComponents = components
@@ -79,6 +86,6 @@ module.exports = ({ utilsLib }) => {
         return newRow.components.length ? newRow : null;
       })
       .filter(Boolean);
-    return { content, embeds, components: filteredComponents, flags };
+    return { content, embeds, components: filteredComponents, flags, files };
   };
 };

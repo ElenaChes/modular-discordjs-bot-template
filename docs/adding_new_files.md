@@ -45,7 +45,10 @@ const access = ""; //"admin"/"owner"/other custom roles
 ```
 
 > [!TIP]
-> Relevant templates: [`command_basic_1lvl.js`](../templates/commands/command_basic_1lvl.js), [`command_basic_2lvl.js`](../templates/commands/command_basic_3lvl.js), [`command_basic_3lvl.js`](../templates/commands/command_basic_3lvl.js) for all 3 possible slash command depths.
+> Relevant templates: [`command_basic_1lvl.js`](../templates/commands/command_basic_1lvl.js) for top-level-only commands, plus [`command_basic_2lvl.js`](../templates/commands/command_basic_2lvl.js) and [`command_basic_3lvl.js`](../templates/commands/command_basic_3lvl.js) for nested subcommands.
+
+> [!NOTE]
+> The `autocomplete` handler in those templates is **optional**. Delete it if unused. It is only required when an option uses `.setAutocomplete(true)` - the loader enforces that pairing.
 
 ## 2. Config
 
@@ -53,7 +56,7 @@ const access = ""; //"admin"/"owner"/other custom roles
 If you added a new folder in a server-locked folder, ensure that you add a check for the command in the folder's `config.js` file.
 
 > [!NOTE]
-> More on `config.js` in [Configs and Database](configs_and_database.md#server-locked-commands-configjs).
+> More on `config.js` in [Configs and Database](configs_and_database.md#server-locked-commands-configjs). New subfolders need checks as **`module.exports = (utilsLib) => ({ folderName: async (guild) => … })`**. The **`test/`** folder is special-cased via `labels.js`.
 
 **Global commands**<br>
 If you want the commands to be registered globally, make sure to add its name in `src/config/labels.js`.
@@ -97,28 +100,32 @@ async execute(commandContext) {
 },
 ```
 
+> [!NOTE]
+> This codebase intentionally calls the command context `interaction` (including what `prepareExecution` returns) so handlers look like vanilla Discord.js and are easier to follow alongside official docs and examples. It is still the context instance, not the raw Discord interaction - use `getRaw()` when you need that.
+
 **Option 2** - manual:
 
 ```js
 //[Imports]
 const { SlashCommandBuilder, MessageFlags } = require("discord.js"); //add MessageFlags
-const { deny } = require("../config/info.json"); //access denied messages
 
-//command declaration...
+module.exports = ({ utilsLib, info }) => ({
+  //command declaration...
 
-//optionally, rename "commandContext" to "interaction" for a more native Discord.js look
-async execute(interaction) {
-   //using "hidden" to set ephemeral
-   const ephemeral = hidden ? MessageFlags.Ephemeral : 0;
+  //rename "commandContext" to "interaction" for a more native Discord.js look (see note above)
+  async execute(interaction) {
+    //using "hidden" to set ephemeral
+    const ephemeral = hidden ? MessageFlags.Ephemeral : 0;
 
-   //permission check using "access"
-   if (!utilsLib.checkAccess(interaction.user.id, access))
-   return await interaction.reply({ content: deny[access], flags: ephemeral });
+    //permission check using "access"
+    if (!utilsLib.checkAccess(interaction.user.id, access))
+      return await interaction.reply({ content: info.deny[access], flags: ephemeral });
 
-   //command logic...
+    //command logic...
 
-   await interaction.reply({ content: msg, flags: ephemeral });
-},
+    await interaction.reply({ content: msg, flags: ephemeral });
+  },
+});
 ```
 
 # New Context Menu Command
@@ -176,12 +183,15 @@ async execute(commandContext) {
 
 ## 1. Component Declaration
 
-Add a new file in `src/components/buttons` or `src/components/selectMenus`.
+Add a new file in `src/components/buttons` or `src/components/selectMenus` (nested subfolders are supported, for example `buttons/ephemeralToggle/`).
+
 Set a unique name for the component, like so:
 
 ```js
 data: { name: "my.new.component" },
 ```
+
+It will be used as the component's **`customId`** key in `client.buttons` / `client.selectMenus`.
 
 > [!TIP]
 > Relevant templates: [`button.js`](../templates/components/button.js), [`selectMenu.js`](../templates/components/selectMenu.js).
@@ -196,15 +206,21 @@ const hidden = true; //ephemeral replies?
 const access = ""; //"admin"/"owner"/other custom roles
 ```
 
-Additionally, the `prepareExecution` method accepts additional permission checks:
+`prepareExecution` also accepts extra permission checks:
 
 ```js
 //only run if the component was made for the user currently using the component
 const interaction = await commandContext.prepareExecution(access, hidden, { userBound: true });
 
 //only run if the user has a required role
-const interaction = await commandContext.prepareExecution(access, hidden, { roleID: <role ID> });
+const interaction = await commandContext.prepareExecution(access, hidden, { roleId: <role ID> });
+
+//bot owner bypasses access, userBound, and roleId
+const interaction = await commandContext.prepareExecution(access, hidden, { userBound: true, ownerOverride: true });
 ```
+
+> [!NOTE]
+> `prepareExecution` returns the context instance (or `null` on failure). For naming that value `interaction`, see [Bonus: Command Logic inside Command Declaration](#bonus-command-logic-inside-command-declaration).
 
 ## 3. Component Logic
 
@@ -224,12 +240,15 @@ async execute(commandContext) {
 But feel free to add it to `commandsLib`, for example:
 
 ```js
-async execute(commandContext) {
-   const interaction = await commandContext.prepareExecution(access, hidden, { userBound: true });
-   if (!interaction) return;
+module.exports = ({ commandsLib }) => ({
+  //component declaration...
+  async execute(commandContext) {
+    const interaction = await commandContext.prepareExecution(access, hidden, { userBound: true });
+    if (!interaction) return;
 
-   await commandsLib.myNewComponent(interaction);
-},
+    await commandsLib.myNewComponent(interaction);
+  },
+});
 ```
 
 # New Runtime Function
@@ -241,10 +260,13 @@ Add a new function or a new function in a new file in `src/functions/runtime/cor
 
 # New Utility Function
 
-Add a new function or a new function in a new file in `src/functions/utils/`.
+Add a new function or a new file under `src/functions/utils/` (subfolders such as `builders/` and `commandUtils.js` are loaded recursively from `app.js`).
 
 > [!TIP]
 > Relevant templates: [`utilsLib.js`](../templates/utilsLib.js).
+
+> [!NOTE]
+> New slash commands automatically support plain `command.subcommand(args)` and `help(command.subcommand)` when registered in the guild. See [`commandUtils.js`](../src/functions/utils/commandUtils.js) and [Interaction Handling](interaction_handling.md#message-create).
 
 # New Schema
 
@@ -262,59 +284,62 @@ Consider creating a service file for the schema in (`src/functions/runtime/servi
 
 ## Loading Documents During Load
 
+> [!IMPORTANT]
+> Access is not in `schemaLoaders` - it loads via `runtimeLib.loadAccess()` at bootstrap. Only schemas listed in `schemaLoaders` (like **`profile`**) go through `loadDatabase(schemaName)`. Reloading access is still done by running `/manage database reload` with schema `access`, which calls `loadAccess()` separately.
+
+[`loadDatabase.js`](../src/functions/runtime/core/loadDatabase.js) keeps a **`schemaLoaders`** map (`schemaName -> loader function`). Each loader is run through an internal **`runWithCatch`** wrapper that:
+
+- Catches errors, calls **`runtimeLib.handleError`**, and increments the error count
+- Converts return values for the load table: **single object** -> `✓`, **array** -> its length, **falsy** -> failed (`x` in the table)
+
+Loaders should **return** the document(s) they loaded to have the loading log table display the correct information.
+
 To ensure the new document is loaded and parsed during the bot's initialization:
 
 1. Navigate to [`loadDatabase.js`](../src/functions/runtime/core/loadDatabase.js) and add a function to load and parse the document.
 
-Example singular document:
+Single document example:
 
 ```js
 async function loadNewSchema1() {
-  try {
-    let newSchema1 = await runtimeLib.findNewSchema1(); //function defined in newSchema1Service.js
+  const newSchema1 = await runtimeLib.findNewSchema1(); //from newSchema1Service.js
 
-    //process the document...
+  //parse into info, refresh caches, etc.
 
-    return parseResult(newSchema1);
-  } catch (error) {
-    await runtimeLib.handleError(error, __filename);
-    errorsCount++;
-  }
+  return newSchema1; //runWithCatch logs ✓
 }
 ```
 
-Example multiple documents:
+Multiple documents example:
 
 ```js
 async function loadNewSchemas2() {
-  try {
-    let newSchemas2 = await runtimeLib.findNewSchemas2(); //function defined in newSchema2Service.js
+  const newSchemas2 = await runtimeLib.findNewSchemas2();
 
-    //process the document...
+  //process each document...
 
-    return parseResult(newSchemas2);
-  } catch (error) {
-    await runtimeLib.handleError(error, __filename);
-    errorsCount++;
-  }
+  return newSchemas2; //runWithCatch logs array.length
 }
 ```
 
-The `parseResult()` function automatically converts the result to "✓" for a **single** document or the number of documents for **multiple**.
-
-2. Add the function to the loaders map at the top:
+1. Add the function to the loaders map `schemaLoaders`:
 
 ```js
-//[Loader functions map]
-const loadersConfig = {
-  profile: { loader: loadProfile, result: "x" },
-  newSchema1: { loader: loadNewSchema1, result: "x" }, //default result for single document
-  newSchema2: { loader: loadNewSchemas2, result: 0 }, //default result for multiple documents
+const schemaLoaders = {
+  profile: loadProfile, //for schema Profile
+  newSchema1: loadNewSchema1, //for schema NewSchema1
+  newSchema2: loadNewSchemas2, //for schema NewSchema2
 };
 ```
 
+Keys must match schema names in **camelCase** (for example `profile`, not `Profile`).<br>
+New Mongoose models are automatically added to `info.schemaNames` in **`app.js`**, so they're used by `/manage database` autocomplete.
+
 > [!CAUTION]
-> The bot supports re-runing these files during runtime (using [`/manage reload-database`](built_in_commands.md#manage-database-reload)). Ensure that your functions are safe to re-run, or disable re-running for the specific schema in the [manage command's logic](../src/functions/commands/homeGuild/manage.js).
+> The bot supports re-running these loaders at runtime via [`/manage database reload`](built_in_commands.md#manage-database-reload). Ensure loader functions are safe to re-run.
+
+> [!TIP]
+> To hide a model from `/manage database reload` autocomplete, use **`reloadExclude`** in **`app.js`** - see [`/manage database reload`](built_in_commands.md#manage-database-reload).
 
 # New Event Listener
 
@@ -329,6 +354,9 @@ Here are examples of how an event listener's `execute` function might look:
 ```js
 //clientReady.js
 async execute(client, context) { /*listener logic*/ }
+
+//connected.js (database) - Mongoose "connected" emits no args
+async execute(context) { /*listener logic*/ }
 
 //error.js
 async execute(error, { runtimeLib }) { /*listener logic*/ }

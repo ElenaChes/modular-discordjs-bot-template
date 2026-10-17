@@ -110,7 +110,7 @@ module.exports = (commandContext, context) => {
       let part = `Accepts the following message options:\n${optionDescs}`;
 
       const hasNonRequired = messageOptions.some((o) => !o.required);
-      if (hasNonRequired) part += `\n-# To skip a non-required option, use "null".`;
+      if (hasNonRequired) part += '\n-# To skip a non-required option, use "null".';
 
       sections.push(part);
     } else if (!subCommands?.length) {

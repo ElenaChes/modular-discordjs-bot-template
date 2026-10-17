@@ -1,5 +1,7 @@
 {
   "version": "1.0",
+  "reactToMentions": true,
+  "emojiReactions": ["👋", "👍", "✅"],
   "color": {
     "bot": "#124f67",
     "owner": "#b7c6b5",
@@ -34,5 +36,8 @@
 
     "commandListDMs": "Can't access all these commands here? Try using them inside of a server."
   },
-  "about": ["I'm a bot, I do things sometimes.", "Check out what I can do in [__`/bot commands`__]."]
+  "about": ["I'm a bot, I do things sometimes.", "Check out what I can do in [__`/bot commands`__]."],
+  "aboutFields": {
+    "Birthday": "??"
+  }
 }

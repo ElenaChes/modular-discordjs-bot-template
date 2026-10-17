@@ -1,10 +1,9 @@
 //[Imports]
 const { ApplicationCommandOptionType, MessageFlags } = require("discord.js");
 const { Subcommand, SubcommandGroup, Attachment } = ApplicationCommandOptionType;
-const { errors } = require("../../config/info.json");
 
 module.exports = (commandContext, context) => {
-  const { client } = context;
+  const { client, info, runtimeLib } = context;
 
   //[Parse data to instance]
   function assignInteractionProps(interaction) {
@@ -22,7 +21,7 @@ module.exports = (commandContext, context) => {
   function fetchInteractionCmdDeclaration() {
     const command = client.commands.get(commandContext.commandName);
     if (command) commandContext._command = command;
-    else commandContext.commandError = errors.commandError;
+    else commandContext.commandError = info.errors.commandError;
   }
   //[Attach reply/editReply/etc]
   function assignInteractionResponds(interaction) {
@@ -135,9 +134,7 @@ module.exports = (commandContext, context) => {
     let nameCategories = {};
 
     for (let i = 1; i < names.length; i++) {
-      const subCommand = options.find(
-        (opt) => (opt.type === SubcommandGroup || opt.type === Subcommand) && opt.name === names[i]
-      );
+      const subCommand = options.find((opt) => (opt.type === SubcommandGroup || opt.type === Subcommand) && opt.name === names[i]); //prettier-ignore
       if (!subCommand) return null; //command doesn't exist
       options = subCommand.options ?? []; //go deeper into the command options
       description = subCommand.description ?? "";
@@ -155,18 +152,8 @@ module.exports = (commandContext, context) => {
   //[Check if slash command is registered]
   async function checkRegisteredCommand(message, { commandNames }) {
     if (!commandNames) return false;
-
-    //guild commands
-    if (message.guild) {
-      let commands = await message.guild.commands.fetch();
-      if (commands.some((c) => c.name === commandNames[0])) return true;
-    }
-
-    //global commands
-    commands = await client.application.commands.fetch();
-    if (commands.some((c) => c.name === commandNames[0])) return true;
-
-    return false;
+    const id = await runtimeLib.fetchCommandID(commandNames[0], message.guild); //auto handles global commands
+    return !!id;
   }
 
   return {

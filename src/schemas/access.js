@@ -29,12 +29,13 @@ module.exports = ({}) => {
         type: [labeledField(String)],
         roles: [String], //"owner", "home", etc
         idType: { type: String, required: true, default: "other", enum: ["user", "guild", "other"] },
+        listInAbout: { type: Boolean, default: false }, //show in [/bot about] command
         copyMode: "direct",
       },
       Aliases: [labeledField(String)],
       //...more values the bot needs (except api keys and passwords!)
     },
-    { versionKey: false }
+    { versionKey: false },
   );
 
   //[Register in database]

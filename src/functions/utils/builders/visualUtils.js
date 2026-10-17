@@ -1,14 +1,10 @@
 //[Imports]
 const { TextDisplayBuilder, SeparatorBuilder, SectionBuilder, ContainerBuilder, EmbedBuilder } = require("discord.js");
 const { ComponentType, SeparatorSpacingSize } = require("discord.js");
+//[Variables]
+const { MAX_LEN_DESC, MAX_TEXTS_IN_SECTION, MAX_COMPS_IN_CONTAINER, MAX_LEN_TITLE_EMBED, MAX_FIELDS_IN_EMBED } = require("../../../config/constraints.json"); //prettier-ignore
 
 module.exports = ({ utilsLib }) => {
-  const MAX_LEN_DESC = 4000;
-  const MAX_TEXTS_IN_SECTION = 3;
-  const MAX_COMPS_IN_CONTAINER = 10;
-  const MAX_LEN_TITLE_EMBED = 250;
-  const MAX_FIELDS_IN_EMBED = 25;
-
   //[Build custom text display]
   utilsLib.makeTextDisplay = (content) => {
     if (content.length > MAX_LEN_DESC)
@@ -19,7 +15,7 @@ module.exports = ({ utilsLib }) => {
   //[Build custom title text display]
   utilsLib.makeTitleDisplay = (content) => {
     if (content.length > MAX_LEN_TITLE_EMBED)
-      utilsLib.warn("makeTextDisplay", `Received content of ${content.length} (max ${MAX_LEN_DESC}).`);
+      utilsLib.warn("makeTitleDisplay", `Received content of ${content.length} (max ${MAX_LEN_TITLE_EMBED}).`);
 
     const title = content.slice(0, MAX_LEN_TITLE_EMBED);
     return new TextDisplayBuilder({ content: `### ${title}` });
@@ -63,7 +59,7 @@ module.exports = ({ utilsLib }) => {
   };
 
   //[Build custom embed]
-  utilsLib.makeEmbed = ({ title, url, author, desc, thumbnail, fields, image, color, footer, timestamp }) => {
+  utilsLib.makeEmbed = ({ title, url, author, desc, thumbnail, fields, image, color, footer, timestamp } = {}) => {
     if (title?.length > MAX_LEN_TITLE_EMBED)
       utilsLib.warn("makeEmbed", `Received title of length ${title.length} (max ${MAX_LEN_TITLE_EMBED}).`);
     if (desc?.length > MAX_LEN_DESC)
@@ -88,12 +84,80 @@ module.exports = ({ utilsLib }) => {
     return embed;
   };
 
+  //[Build embeds with long descriptions]
+  utilsLib.makeSafeEmbeds = (options = {}) => {
+    const { desc } = options;
+    //short description
+    if (!desc || desc.length < MAX_LEN_DESC) return [utilsLib.makeEmbed(options)];
+
+    //long description
+    const descChunks = splitDescIntoChunks(desc);
+    const embeds = [];
+    descChunks.forEach((chunk, index) => {
+      let embedOptions = {};
+      //first embed
+      if (index === 0)
+        embedOptions = { ...options, fields: undefined, image: undefined, footer: undefined, timestamp: undefined };
+      //last embed
+      else if (index === descChunks.length - 1)
+        embedOptions = { ...options, title: undefined, url: undefined, author: undefined, thumbnail: undefined };
+
+      embeds.push(utilsLib.makeEmbed({ ...embedOptions, desc: chunk }));
+    });
+    return embeds;
+  };
+  //[Split description by length]
+  function splitDescIntoChunks(fullDesc) {
+    const chunks = [];
+    const minChunk = Math.min(200, Math.max(1, Math.floor(MAX_LEN_DESC * 0.15)));
+    let remaining = fullDesc;
+    while (remaining.length > MAX_LEN_DESC) {
+      const maxEnd = MAX_LEN_DESC;
+      const end = findDescChunkEnd(remaining, maxEnd, minChunk);
+      const textBeforeSplit = remaining;
+      chunks.push(remaining.slice(0, end));
+      remaining = remaining.slice(end).replace(/^\n+/, "");
+      remaining = prefixBlockquoteContinuation(remaining, textBeforeSplit, end);
+    }
+    if (remaining.length) chunks.push(remaining);
+    return chunks;
+  }
+  //[Prepend > marker when a split lands mid-line]
+  function prefixBlockquoteContinuation(continuation, textBeforeSplit, splitEnd) {
+    if (!continuation || continuation.startsWith("> ")) return continuation;
+
+    const lastNewline = textBeforeSplit.lastIndexOf("\n", splitEnd - 1);
+    const paragraphStart = lastNewline === -1 ? 0 : lastNewline + 1;
+    if (!textBeforeSplit.slice(paragraphStart).startsWith("> ")) return continuation;
+
+    return `> ${continuation}`;
+  }
+  //[Find best chunk end index]
+  function findDescChunkEnd(text, maxEnd, minChunk) {
+    //empty line (paragraph break)
+    for (let end = maxEnd; end >= minChunk; end--) {
+      if (end >= 2 && text[end - 1] === "\n" && text[end - 2] === "\n") return end;
+    }
+    //newline
+    for (let end = maxEnd; end >= minChunk; end--) {
+      if (text[end - 1] === "\n") return end;
+    }
+    //sentence end (.!?)
+    for (let end = maxEnd; end >= minChunk; end--) {
+      if (end >= 2 && /[.!?]/.test(text[end - 2]) && text[end - 1] === " ") return end;
+    }
+    //spaces
+    const spaceEnd = text.lastIndexOf(" ", maxEnd - 1);
+    if (spaceEnd >= minChunk) return spaceEnd;
+    return maxEnd;
+  }
+
   //[Build message reference embed]
-  utilsLib.makeRefEmbed = async ({ message, author, messageId = null, channel = null, guild = null }) => {
+  utilsLib.makeRefEmbed = async ({ message, author, messageID = null, channel = null, guild = null } = {}) => {
     if (!message) {
-      if (!messageId || !channel) return null;
+      if (!messageID || !channel) return null;
       //find message
-      const foundMessage = await utilsLib.findMessage(messageId, channel, guild);
+      const foundMessage = await utilsLib.findMessage(messageID, channel, guild);
       if (!foundMessage) return null;
       message = foundMessage.message;
       author = foundMessage.author;
@@ -117,12 +181,12 @@ module.exports = ({ utilsLib }) => {
 
     //make embed & add button
     const embed = utilsLib.makeEmbed({ desc, author: msgAuthor, color, timestamp: message.createdTimestamp });
-    const row = utilsLib.makeRow([utilsLib.makeButton("Jump to message", { url: message.url })]);
+    const row = utilsLib.makeLinkRow("Jump to message", message.url);
     return { embed, row };
   };
 
   //[Mimic embed layout using V2 components]
-  utilsLib.makeEmbedMimic = ({ title, url, author, desc, thumbnail, fields, image, color, footer, timestamp }) => {
+  utilsLib.makeEmbedMimic = ({ title, url, author, desc, thumbnail, fields, image, color, footer, timestamp } = {}) => {
     if (title?.length > MAX_LEN_TITLE_EMBED)
       utilsLib.warn("makeEmbedMimic", `Received title of length ${title.length} (max ${MAX_LEN_TITLE_EMBED}).`);
     if (desc?.length > MAX_LEN_DESC)

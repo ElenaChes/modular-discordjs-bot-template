@@ -1,6 +1,6 @@
 # Bot Loading Process & Context
 
-The bot's loading process ensures modularity and flexibility by dynamically loading files and initializing a centralized context object, which provides seamless access to critical resources and functions.
+On startup the bot loads files dynamically and builds a shared context object so handlers and utilities can reach the same client, libs, and config without repeating imports.
 
 <details>
   <summary><h3>Content</h3></summary>
@@ -30,15 +30,15 @@ The bot's loading process ensures modularity and flexibility by dynamically load
 
 # Bot Loading Process
 
-The bot's initialization consists of a sequence of steps:
+Initialization steps:
 
 ## 1. Initialize the Client
 
-`index.js` creates a Discord client, parses the `appFlags` and runs the bootstrapper.
+`index.js` defines `clientOptions` (intents and partials), creates a Discord client from them, parses the `appFlags` and runs the bootstrapper.
 
 ## 2. Prepare Files and Context
 
-`app.js` prepares files and initializes the app's context, which is explained in detail in the [Context](#context) section.
+`app.js` prepares files and initializes the app's context, which is explained in detail in the [Context Structure](#context-structure) section.
 
 ## 3. Connect to the Database
 
@@ -46,11 +46,14 @@ The bot's initialization consists of a sequence of steps:
 
 ## 4. Run Loading Handlers
 
-`app.js` runs the loading handlers, each responsible for loading specific files, such as commands, components, events, and the access document.
+`app.js` starts the loading handlers (each returns a promise on `context.load`). Handlers load commands, components, events, and the access document. `bootstrap()` returns once handlers have been started - they may still finish around the same time as the gateway login in step 5.
 
-<img align="right" style="width:400px; height:auto;" src="https://github.com/user-attachments/assets/68721f8d-41dc-4e99-9f85-82bc81d6211a" />
+<img align="right" style="width:400px; height:auto;" src="https://github.com/user-attachments/assets/49d5baa5-1720-4a6c-a6b8-7d1370f5654e" />
 
 ### Explanation of the Logs
+
+> [!NOTE]
+> Counts below are **illustrative** snapshots from the template. Your tables will differ as you add or remove commands, events, and components.
 
 **Events Table:**
 
@@ -67,9 +70,13 @@ The bot's initialization consists of a sequence of steps:
 
 - Processed 5 total top-level commands:
   - 3 `regular` subcommands.
-  - 6 `Home Guild` subcommands.
+  - 10 `Home Guild` subcommands.
   - 13 `Test` subcommands.
-- Additionally, processed 2 `Context` commands.
+- Plus 3 `Context` commands.
+
+> [!NOTE]
+> Sub command counts are total of all slash commands that can be used in Discord.<br>
+> Top level commands with no sub commands count as 1 sub command.
 
 ## 5. Log In the Client
 
@@ -77,22 +84,30 @@ The bot's initialization consists of a sequence of steps:
 
 ## 6. Run "Ready" Handlers
 
-The `readyClient.js` event listener runs the database loaders (`runtimeLib.loadDatabase`), then registers slash and context menu commands (`runtimeLib.registerCommands`).
+The [`clientReady.js`](../src/events/client/clientReady.js) listener does the following once the gateway is ready:
 
-<img align="right" style="width:400px; height:auto;" src="https://github.com/user-attachments/assets/6c3f9151-5caf-4a3a-8617-d685a00536cb" />
+1. Awaits the handlers from the 4th step (using `load.handlersReady`, defined in `app.js`).
+2. Runs **`runtimeLib.loadDatabase()`** - each entry in **`schemaLoaders`** goes through **`runWithCatch`**. **Profile** loads here, **Access** was already loaded in step 4 but the database table **reports** that result now.
+3. Registers slash and context menu commands (`runtimeLib.registerCommands`).
+4. Calls `runtimeLib.updateLoadTime()` to log the end time of the loading process.
+5. May post load logs to the `Log Channel` if one is set in **Profile**.
+6. Deletes the temporary `context.load` object, then sets `appLoaded` to `true`.
+
+How to add or change schema loaders: [Adding New Files - Loading Documents During Load](adding_new_files.md#loading-documents-during-load).
+
+<img align="right" style="width:400px; height:auto;" src="https://github.com/user-attachments/assets/70988d68-5940-4fe8-9396-3233e1772e9f" />
 
 ### Explanation of the Logs
 
 **Database Table:**
 
-- Loaded the `Access` and `Profile` schemas.
+- Reports **Access** load result (document loaded in step 4) and loads the **Profile** document.
 - Encountered 0 errors.
 
 **Registered Commands Table:**
 
 - Commands loaded in "Testing Server":
   - `Regular` commands.
-  - `Extra Role` commands.
   - `Home Guild` commands.
   - `Owner` commands.
   - `Test` commands.
@@ -100,6 +115,7 @@ The `readyClient.js` event listener runs the database loaders (`runtimeLib.loadD
   - `Regular` commands.
   - `Owner` commands.
 - Loaded Global commands.
+- `Extra Role` commands didn't load in either.
 
 > [!NOTE]
 > The registered commands table headers correspond to the names of the server-locked command folders in the project:
@@ -110,25 +126,23 @@ The `readyClient.js` event listener runs the database loaders (`runtimeLib.loadD
 >
 > Regular (non-server-locked) commands are marked as `R`, though they do not correspond to a specific folder.
 >
+> The **`test/`** folder is omitted from these column headers, test command loads are reported separately (for example `Test Commands • Loaded in …`).
+>
 > Note that the logs will state that commands of a category loaded even if there are no commands in the folder. To fully remove a category, delete the folder and remove its check from the `config.js` file.
 
 ## 7. Finalizing
 
-`readyClient.js` logs the loading times, command registration logs, and finally sets `appLoaded` to `true`.
+`clientReady.js` logs loading times and command registration results, then sets `appLoaded` to `true`.
 
 # Context Structure
 
-The context object is a core component of the bot's architecture, enabling modularity and simplifying development. It centralizes access to critical resources and functions, eliminating the need for repetitive imports.<br>
-It is extensible, allowing developers to add new references or objects as needed to support additional functionality.
-
-The context object is created during the loading process and passed to handlers, utility files, and more.<br>
-As a result, the context object is accessible in most files throughout the project.
+The context object is central to the bot's architecture. It groups the client, libs (`utilsLib`, `commandsLib`, `runtimeLib`), `info`, and related maps so most files can use them without repetitive imports.<br>
+It is created during load, passed into handlers and modules, and you can add extra references when you need them.
 
 Here are examples of how the context object can be used in files:
 
 ```js
-module.exports = ({ client, utilsLib, commandsLib, runtimeLib, info }) => {
-  const { wrapWithCatch } = runtimeLib;
+module.exports = ({ client, utilsLib, commandsLib, runtimeLib: { wrapWithCatch }, runtimeLib, info: { color }, info }) => {
   //[/example command]
   commandsLib.exampleCommand = wrapWithCatch(
     async function exampleCommand(interaction) {
@@ -138,7 +152,7 @@ module.exports = ({ client, utilsLib, commandsLib, runtimeLib, info }) => {
       const embed = utilsLib.makeEmbed({ title: "Example", desc, color: color.bot });
       await interaction.reply({ embeds: [embed] });
     },
-    { errorMsg: "Couldn't run example command.", fileName: __filename }
+    { errorMsg: "Couldn't run example command.", fileName: __filename },
   );
 };
 ```
@@ -174,14 +188,14 @@ A boolean that indicates whether the bot has completed its initialization proces
 
 ## client
 
-The bot's Discord.js client.
+The bot's Discord.js client. During loading, handlers also populate **`client.commands`**, **`client.buttons`**, and **`client.selectMenus`** collections used by events and command context.
 
 > [!TIP]
 > Access to the bot's client without the need for imports.
 
 ## utilsLib
 
-References all utility functions in `src/functions/utils/`. Includes functions for text manipulation, message handling, and more.
+References all utility functions in `src/functions/utils/` (including subfolders like **`builders/`** and **`commandUtils.js`** for plain-message parsing). Includes functions for text manipulation, message handling, and more.
 
 > [!TIP]
 > Provides direct access to utility functions.<br>
@@ -197,7 +211,7 @@ Contains references to all command logic in `src/functions/commands/`.
 
 ## runtimeLib
 
-Contains references to all runtime functions in `src/functions/runtime/`. Includes functions for error handling, database operations, and more.
+Contains references to all runtime functions in `src/functions/runtime/`. Includes error handling, **`loadDatabase`**, **`loadAccess`**, command registration, and more.
 
 > [!TIP]
 > Provides direct access to runtime functions.<br>
@@ -205,15 +219,17 @@ Contains references to all runtime functions in `src/functions/runtime/`. Includ
 
 ## info
 
-Stores additional data required for the bot's operation, including: `appFlags`, command descriptions, IDs, `appLabel`, `extraRole` name, `logChannel` ID, etc.
+Stores additional data required for the bot's operation, including: `appFlags`, command descriptions, IDs, `appLabel`, `extraRole` name, `logChannel` ID, **`schemaNames`** (Mongoose model names for `/manage database` autocomplete), etc.<br>
+It also includes the static values from [`info.json`](../src/config/info.json) - `version`, `reactToMentions`, `emojiReactions`, `color`, `deny`, `errors`, `about`, and `aboutFields` - loaded once at startup and frozen so they stay read-only.
 
 > [!TIP]
 > Access pre-parsed data globally instead of fetching and parsing it repeatedly.<br>
 > For example:
 >
-> - Check if the if the `--silent` flag was used: `info.appFlags.silent`.
+> - Check if the `--silent` flag was used: `info.appFlags.silent`.
 > - Get descriptions of all registered commands: `info.commandDescs`.
 > - Access the bot's label, "extra" role, or log channel: `info.appLabel`, `info.extraRole`, `info.logChannel`.
+> - Use embed colors or user-facing messages: `info.color.bot`, `info.deny.default`, `info.errors.commandFailure`.
 
 ## commandsMap
 
@@ -232,8 +248,9 @@ A temporary object that stores loading logs, handlers, and other data.
 > For example:
 >
 > - Wait for database connection: `await load.dbReady`.
-> - Wait for access to load: `await load.accessReady`.
-> - Wait for single handler, for example **handleCommands**: `await load.commandsReady`.
+> - Wait for access document: `await load.accessReady` (runs `runtimeLib.loadAccess` from `app.js`).
+> - Wait for a single handler, for example commands: `await load.commandsReady`.
+> - Wait for components or events: `await load.componentsReady`, `await load.eventsReady`.
 > - Wait for **all** loading handlers to finish: `await load.handlersReady`.
 > - To add new loading logs, use `load.addLogs(discordMsg)`.
 

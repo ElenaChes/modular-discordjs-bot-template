@@ -2,7 +2,7 @@
 const mongoose = require("mongoose");
 const Example = mongoose.model("Example");
 
-module.exports = ({ client, utilsLib, runtimeLib, info }) => {
+module.exports = ({ client, utilsLib, runtimeLib }) => {
   //[Find this bot's Example document by field]
   runtimeLib.findExampleByField = async (field) => {
     return await Example.findOne({ botID: client.user.id, field });
@@ -10,7 +10,7 @@ module.exports = ({ client, utilsLib, runtimeLib, info }) => {
 
   //[Find this bot's Examples]
   runtimeLib.findAllExamples = async () => {
-    return await Example.find({ botID: client.user.id });
+    return await Example.find({ botID: client.user.id }).lean();
   };
 
   //[Create new Example]
@@ -20,9 +20,29 @@ module.exports = ({ client, utilsLib, runtimeLib, info }) => {
     return await Example.create(exampleData);
   };
 
+  //[Update fields in Example using id]
+  runtimeLib.updateExampleById = async (id, update) => {
+    return await Example.findByIdAndUpdate(id, update, { returnDocument: "after", runValidators: true });
+  };
+
   //[Update fields in Example]
   runtimeLib.updateBotExample = async (update) => {
     return await Example.updateOne({ botID: client.user.id }, update);
+  };
+
+  //[Delete Example by document or id]
+  runtimeLib.deleteExample = async ({ id, exampleObject }) => {
+    if (!id && !exampleObject) {
+      return utilsLib.warn("deleteExample", "Didn't receive an id nor a exampleObject.");
+    }
+    //delete via object
+    if (exampleObject) {
+      await exampleObject.deleteOne();
+    }
+    //delete via id
+    else if (id) {
+      await Example.findByIdAndDelete(id);
+    }
   };
 
   //[Delete Example]
@@ -32,7 +52,7 @@ module.exports = ({ client, utilsLib, runtimeLib, info }) => {
     }
     //delete via object
     if (exampleObject) {
-      await exampleObject.delete();
+      await exampleObject.deleteOne();
     }
     //delete via field
     else if (uniqueField) {

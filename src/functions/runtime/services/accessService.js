@@ -18,19 +18,26 @@ module.exports = (context) => {
       utilsLib.logTime("Access", "Handler", start, actual);
     }
     //[Bot already online]
-    else {
-      if (!success) return null;
-      return utilsLib.timeDiff(start);
-    }
+    if (!success) return null;
+    return utilsLib.timeDiff(start);
+  };
+
+  //[Find bot access singleton]
+  runtimeLib.findAllAccess = async () => {
+    return await Access.find().lean();
   };
 
   //[Load links and IDs from database]
   async function loadAccessFields() {
-    let item = await Access.findOne({}, { _id: 0, __v: 0 });
-    if (!item) return "x";
+    const accessObject = await Access.findOne().select("-_id -__v").lean();
+    if (!accessObject) {
+      await Access.create({ IDs: [], Aliases: [] });
+      utilsLib.warn("loadAccessFields", accessWarningMsg());
+      return "x";
+    }
     const copyModes = getCopyModes();
     try {
-      for (const [label, field] of Object.entries(item.toObject())) {
+      for (const [label, field] of Object.entries(accessObject)) {
         loadFieldsPattern(label, field, copyModes[label]);
       }
       return true;
@@ -39,12 +46,30 @@ module.exports = (context) => {
       return false;
     }
   }
+  function accessWarningMsg() {
+    const example = [
+      "{",
+      '  "IDs": [',
+      '    { "label": "OWNER_ID", "value": "123456789012345678", "roles": ["owner"], "idType": "user" },',
+      '    { "label": "HOME_GUILD", "value": "234567890123456789", "roles": ["homeGuild"], "idType": "guild" }',
+      "  ],",
+      '  "Aliases": [ { "label": "234567890123456789", "value": "[test server]" } ]',
+      "}",
+    ];
+    const msg = [
+      "Access object not found, creating default...",
+      "Make sure to add your Discord user ID for the bot to recognize you as the owner, add the bot's test server ID to get homeGuild commands working.",
+      "Example: ",
+      utilsLib.colorMsg(example.join("\n"), "blackBright"),
+    ];
+    return msg.join("\n");
+  }
   //[Fields' copy modes]
   function getCopyModes() {
     return Object.fromEntries(
       Object.entries(Access.schema.paths)
         .filter(([_, schemaType]) => schemaType.options.copyMode)
-        .map(([path, schemaType]) => [path, schemaType.options.copyMode])
+        .map(([path, schemaType]) => [path, schemaType.options.copyMode]),
     );
   }
   //[Load contents of a single field]
@@ -60,11 +85,7 @@ module.exports = (context) => {
 
       //field: any -> info.field = any
       case "keep":
-        info[label] = field.map((item) => ({
-          name: item.name,
-          value: item.value,
-          extended: item.extended || null,
-        }));
+        info[label] = field;
         return;
 
       //field: { label: "label", value: any } -> info.field.label = any

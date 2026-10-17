@@ -46,7 +46,7 @@ module.exports = ({ utilsLib, info, commandsMap }) => {
         const lockedCategory = commandPerms[category];
         const include = lockedCategory ? await lockedCategory.check(guild) : true;
         return { label, include };
-      })
+      }),
     );
 
     //filter
@@ -56,5 +56,34 @@ module.exports = ({ utilsLib, info, commandsMap }) => {
       .sort((a, b) => a.name.localeCompare(b.name));
 
     return categories || [];
+  };
+
+  //[Filter autocomplete options]
+  utilsLib.filterOptions = (options = [], focusedValue = "", { max = 25 } = {}) => {
+    const choices = options.filter(({ name, value }) => {
+      return name?.toLowerCase().includes(focusedValue) || value?.toLowerCase().includes(focusedValue);
+    });
+    const suggestions = choices.length > max ? choices.slice(0, max) : choices;
+    return suggestions.length ? suggestions : [{ name: "No matches", value: "none" }];
+  };
+
+  //[Get info from database list]
+  function getDBInfo(input, choices) {
+    if (!input || !choices?.length) return null;
+    const lower = String(input).toLowerCase();
+
+    let nameMatch = null;
+    for (const entry of choices) {
+      if (entry.value?.toLowerCase() === lower) return entry;
+      if (!nameMatch && entry.name?.toLowerCase().includes(lower)) nameMatch = entry; //avoid accidental returns
+    }
+    return nameMatch;
+  }
+
+  //[Get schema info]
+  utilsLib.getSchemaInfo = (input) => {
+    const entry = getDBInfo(input, info.schemaNames);
+    if (!entry) return { error: `Couldn't find the schema \`${input}\`.` };
+    return entry;
   };
 };

@@ -1,17 +1,19 @@
 # Interaction Handling
 
-In most Discord bots, two main events handle interactions between users and the bot: `interactionCreate` and `messageCreate`. This template uses a [command context](command_context.md) abstraction class to parse both events, enabling developers to support commands via slash command interactions and plain messages without the complexity of handling each type separately.
+This template uses [`createCommandContext`](command_context.md) so slash, context menu, component, and plain message calls share one path.
 
 <details>
   <summary><h3>Content</h3></summary>
   
 - [Interaction Create](#interaction-create)
+  - [Guards](#guards)
   - [1. Check for Autocomplete Interaction](#1-check-for-autocomplete-interaction)
   - [2. Parse Command Context](#2-parse-command-context)
   - [3. Get Command Declaration](#3-get-command-declaration)
   - [4. Execute Command](#4-execute-command)
   - [5. Run Command Logic](#5-run-command-logic)
 - [Message Create](#message-create)
+  - [Guards](#guards-1)
   - [1. Check for Help Command or Command Declaration](#1-check-for-help-command-or-command-declaration)
   - [2. Command Context Parsing](#2-command-context-parsing)
   - [3. Get Command Declaration](#3-get-command-declaration-1)
@@ -25,94 +27,125 @@ In most Discord bots, two main events handle interactions between users and the 
 
 When an `interactionCreate` event is fired, the app performs the following steps:
 
+## Guards
+
+Before parsing, `interactionCreate.js` checks:
+
+- **`appLoaded`** - if false, replies with a loading error.
+- The handler body is wrapped in **try/catch** (`errors.interactionFailure` + `handleError`).
+
 ## 1. Check for Autocomplete Interaction
 
-`interactionCreate.js` checks if it is an **Autocomplete** interaction and, if so, runs the associated autocomplete function.
+`interactionCreate.js` checks if it is an **Autocomplete** interaction. If the bot is asleep (`isBotAsleep()`), it returns early with **no** user-facing error. Otherwise it runs the associated autocomplete function. Autocomplete never creates a command context.
 
 ## 2. Parse Command Context
 
-If the interaction is not **Autocomplete**, it is parsed into an **InteractionContext** instance. `createCommandContext` determines if the interaction is a slash command, button/select menu or a context menu and creates the appropriate instance:
+If the interaction is not **Autocomplete**, `createCommandContext` builds the appropriate subclass:
 
-- The interaction's information gets added to the class (guild, user, channel, etc).
-- The class stores the interaction's options like string options, numbers, and so on (if relevant).
-- Adds responding methods, such as `reply`, `editReply` and `deferReply` for slash commands, or `update` and `deferUpdate` for components.
-- Parses the command's full name and tries to find its logic, `/manage log-channel check` -> `commandsLib["manageLogChannelCheck"]`.
+| Interaction          | Class                |
+| -------------------- | -------------------- |
+| Slash command        | `InteractionContext` |
+| Button / select menu | `ComponentContext`   |
+| Context menu         | `ContextMenuContext` |
+
+During construction (slash commands):
+
+- Guild, user, channel, and options are stored on the instance.
+- Respond methods are bound (`reply` / `editReply` / `deferReply`, or `update` / `deferUpdate` for components).
+- The command path is resolved to a `commandsLib` name (for example `/manage log-channel check` -> `manageLogChannelCheck`). **Context menus** do not auto-map, their `execute` must call **`setCommandLogic("inspectMessage")`** (etc.) before `runCommand()`.
+
+**Sleep** for slash/context-menu commands and components is enforced in **`getCommand`** (blocks everything except `/manage state` when asleep).
 
 ## 3. Get Command Declaration
 
-`interactionCreate.js` attempts to retrieve the command's declaration via `getCommand`. If the declaration does not exist or the bot is in "sleep" mode, `null` will be returned.
+`interactionCreate.js` calls `getCommand()`. Returns `null` if no declaration exists or sleep blocks the command (except state-change commands).
 
 ## 4. Execute Command
 
-The command's `execute` function runs, which in turn calls `runCommand`, passing the file's `access` and `hidden` values.
+The declaration's `execute` runs. Slash and context-menu commands typically call **`runCommand(access, hidden, { defer })`**. **Components** often call **`prepareExecution(...)`** instead (for example `dismiss.msg` button) and run logic inline - not always through `runCommand`.
 
 ## 5. Run Command Logic
 
-If all of `runCommand`'s checks passed the command's logic runs.
+If `runCommand` / `prepareExecution` checks pass, the command logic runs (the context instance is passed in, often named `interaction` - see [Adding New Files](adding_new_files.md#bonus-command-logic-inside-command-declaration)).
 
 > [!IMPORTANT]  
-> The command logic functions call the `commandContext` instance they receive "`interaction`". This is intentional to mimic native interaction behaviour, making it easier to follow Discord.js documentation and online code snippets.<br>
-> This "`interaction`" includes additional non-native methods (see [here](command_context.md#public-methods)) that you can use if you are comfortable mixing native behaviours with the built-in custom command context class.
+> For helpers beyond native Discord.js APIs, see [command context public methods](command_context.md#public-methods).
 
 # Message Create
 
 > [!TIP]
-> If you do not want to support plain message commands, use the `--no-messages` flag when launching the bot.<br>
-> Learn more about the built-in flags [here](README.md#flags).
+> To disable plain message commands, launch with **`--no-messages`**. The listener still attaches, `messageCreate.js` returns early when `info.appFlags.noMessages` is set.<br>
+> Learn more about flags [here](README.md#app-flags).
 
-When a `messageCreate` event is fired, the app performs the following steps:
+## Guards
+
+`messageCreate.js` ignores messages when:
+
+- **`info.appFlags.noMessages`** is set
+- The author is a **bot**
+- The message is a **reply** or was created by an **interaction** (slash follow-ups)
+- **`appLoaded`** is false (`checkValidMessage`)
 
 ## 1. Check for Help Command or Command Declaration
 
-`messageCreate.js` checks if a command was called using regex patterns:
+`messageCreate.js` uses regexes from [`commandUtils.js`](../src/functions/utils/commandUtils.js):
 
-- Help command – for example `help(manage.log-channel.check)`
-- Plain command – for example `manage.log-channel.check()`
+- Help - `help(manage.log-channel.check)` or `help(manage.log-channel.check);`
+- Plain command - `manage.log-channel.check()` or `manage.log-channel.check(arg1, arg2);`
 
-> [!TIP]
-> You can adjust the command and help call formats by modifying the regexes in [`messageCreate.js`](../src/events/client/messageCreate.js).
+Names use **lowercase letters, digits, and hyphens**, separated by **`.`** (not spaces). Slash equivalents use spaces: `/manage log-channel check`.
+
+Empty argument lists `()` are allowed. A trailing **`;`** is optional.
+
+When **`REQUIRE_MENTION`** is `true` in [`commandUtils.js`](../src/functions/utils/commandUtils.js), a **guild** message must be exactly **bot ping + command** or **command + bot ping**. DMs still allow bare commands because the bot already knows it is being addressed.
+
+Examples:
+
+- `<@botId> bot.ping()`
+- `bot.ping() <@botId>`
+- DM: `bot.ping()`
 
 ## 2. Command Context Parsing
 
-Depending on the command type, a context instance is created:
+| Message pattern           | Class            |
+| ------------------------- | ---------------- |
+| `help(...)`               | `HelpContext`    |
+| `command.subcommand(...)` | `MessageContext` |
 
-- Help command call -> `HelpContext`
-- Command call -> `MessageContext`
+Both attach message metadata and mock defer behaviour with a **typing loop** (`assignMessageResponds`).
 
-In both cases:
+For command calls:
 
-- The message's information gets added to the class (guild, user, channel, etc).
-- "Fake" responding methods are made (for example `message.reply` instead of `interaction.reply`).
-
-For command calls also:
-
-- The arguments passed in the message are parsed into options and validated according to the command declaration's options.
-- The command's full name gets parsed and used to find its logic, `manage.log-channel.check()` -> `commandsLib["manageLogChannelCheck"]`.
+- Arguments are parsed into options via `commandOptions` / validators (including **attachments** when declared).
+- The path maps to `commandsLib` (for example `manage.log-channel.check()` -> `manageLogChannelCheck`).
+- The event does one shared **bot mention check** up front, then passes that result into `parseHelpCommand` / `parseCommand`.
 
 ## 3. Get Command Declaration
 
-`messageCreate.js` tries to get the command's declaration via `getCommand`. If the declaration does not exist, the arguments are invalid (for a command call), or the bot is in "sleep" mode, `null` will be returned.
+`getCommand()` returns `null` when:
 
-> [!NOTE]
-> If the command name does not match an existing command declaration, the instance treats the message as a typo or accidental command-like syntax and ignores it rather than giving an error.
+- No declaration matches the name (typo - **silently ignored**)
+- The top-level slash command is **not registered** in this guild/global (`checkRegisteredCommand`)
+- Bot is in **sleep** (same exception as slash: `manage.state()`)
+
+**Invalid plain-message arguments are not rejected in `getCommand`** - parsing sets `optionsError`, then **`runCommand`** sends a help-style error during its pre-checks.
+
+**Help** uses overridden `HelpContext.runCommand` (access check + formatted option list), it does not run `commandsLib` logic.
 
 ## 4. Execute Command
 
-The command's `execute` function runs, which in turn calls `runCommand`, passing the file's `access` and `hidden` values.
+The declaration's `execute` calls `runCommand` with the file's `access` and `hidden` values (help flow uses the help override described above).
 
 ## 5. Run Command Logic
 
-**Help Command:**
+**Help command:** permission check, option listing (with autocomplete samples where relevant), then reply.
 
-- `runCommand` verifies that the user has permissions to look-up the requested command, parses its options (types, descriptions), and fetches autocomplete lists if relevant.
-- Finally, it replies with the help description.
-
-**Command call:**
-
-- Merge with slash command logic: if all of `runCommand`'s checks passed the command's logic runs.
+**Command call:** same path as slash once `runCommand` checks pass.
 
 > [!IMPORTANT]
-> If the arguments passed in a command call are incorrect (wrong type, amount, etc) - the user is given a list of the command's options (same as the help command's), unless the user is lacking the permissions to use the command in the first place.
+> Wrong argument types or counts trigger an option help reply (like help), unless access denied first.
+
+If no command handled the message, `messageCreate.js` can also react to **direct bot mentions** or **bot-role mentions** with a random emoji. This behaviour is configured through **`info.reactToMentions`** and **`info.emojiReactions`**. Reactions are skipped when **`isBotMaintenance()`** is true (bot is asleep or in maintenance).
 
 ---
 

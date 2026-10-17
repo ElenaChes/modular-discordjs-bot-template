@@ -1,4 +1,5 @@
 {
-  "Inspect message": "Get meta data about a message.",
-  "Inspect user": "Get meta data about a user."
+  "Inspect message": "Get metadata about a message.",
+  "Inspect user": "Get metadata about a user.",
+  "Inspect msg user": "Get metadata about a user from a message."
 }

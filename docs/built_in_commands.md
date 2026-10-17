@@ -12,12 +12,13 @@ The bot includes several built-in commands and components.
 - [Owner Commands](#owner-commands)
   - [/manage commands loaded](#manage-commands-loaded)
   - [/manage commands reload](#manage-commands-reload)
+  - [/manage database export](#manage-database-export)
+  - [/manage database reload](#manage-database-reload)
   - [/manage extra check](#manage-extra-check)
   - [/manage extra update](#manage-extra-update)
   - [/manage log-channel check](#manage-log-channel-check)
   - [/manage log-channel update](#manage-log-channel-update)
   - [/manage presence](#manage-presence)
-  - [/manage reload-database](#manage-reload-database)
   - [/manage state](#manage-state)
 - [Test Commands](#test-commands)
 - [Help Command `help()`](#help-command-help)
@@ -35,9 +36,13 @@ The bot includes several built-in commands and components.
 
 ## /bot about
 
-<img align="right" style="width:450px; height:auto;" src="https://github.com/user-attachments/assets/147fb24e-2a38-4836-9478-e07d1897bd9e" />
+<img align="right" style="width:400px; height:auto;" src="https://github.com/user-attachments/assets/22be04cc-59a5-4058-8d67-99c17bbe923b" />
 
-Provides the bot's "about" description.
+Provides the bot's about embed:
+
+- **Description** from `about` in [`info.json`](../src/config/info.json).
+- **Extra fields** from `aboutFields` in `info.json` (key -> field name, value -> field value).
+- **Owner(s)** field from Access IDs with **`listInAbout: true`** (see [Access Schema](configs_and_database.md#access-schema-accessjs)). Display names prefer the guild nickname when available, otherwise global name/username.
 
 > [!NOTE]
 > Plain message version: `bot.about()`
@@ -72,6 +77,9 @@ Provides the bot's ping and performs a simple permissions check (response change
 
 # Owner Commands
 
+> [!NOTE]
+> `/manage` lives under **`serverLocked/homeGuild/`** with `access` set to `"owner"`, so it only loads in the bot's testing server and is only usable by the bot's owners.
+
 ## /manage commands loaded
 
 Displays the currently loaded commands (provides the same logs that are created during load).
@@ -86,9 +94,41 @@ Reloads the bot's commands (with a 10-minute cool-down). This is necessary if th
 > [!NOTE]
 > Plain message version: `manage.commands.reload()`
 
+## /manage database export
+
+Backup the bot's data. Exports schema data as JSON - pick a schema for one dump, or leave it empty to export all schemas.
+
+**Arguments:**
+
+1. <ins>schema</ins>: The database schema to backup, leave empty to backup all.
+   - type: `Text`
+   - choices: from `info.schemaNames` (for example `access` / `profile` - autocomplete shows model names)
+
+> [!NOTE]
+> Plain message version: `manage.database.export()` or `manage.database.export(schema)`
+
+## /manage database reload
+
+Reloads data from the database. Necessary if one of the documents that get loaded while the bot loads were changed (for example `access.js` or `profile.js`). Category options are parsed dynamically using Autocomplete, based on the existing schemas.
+
+**Arguments:**
+
+1. <ins>schema</ins>: The database schema to reload. **Required.**
+   - type: `Text`
+   - choices: from `info.schemaNames` (for example `access` / `profile` - autocomplete shows model names)
+
+> [!TIP]
+> To hide a MongoDB model from this command's autocomplete, add its model name to **`reloadExclude`** in [`app.js`](../src/app.js) (for example `new Set(["InternalLog"])`).
+
+> [!NOTE]
+> Plain message version: `manage.database.reload(schema)`
+>
+> **`access`** reloads via **`loadAccess()`**, other schemas use **`schemaLoaders`** / `loadDatabase(schema)` - see [Adding New Files - Loading Documents During Load](adding_new_files.md#loading-documents-during-load).<br>
+> Schema input is validated through **`getSchemaInfo()`** (see [Parse Utilities](built_in_utilities.md#getschemainfo)).
+
 ## /manage extra check
 
-Checks what the "extra" role should be called.
+Checks what the 'extra' role should be called.
 
 > [!NOTE]
 > Plain message version: `manage.extra.check()`
@@ -128,7 +168,7 @@ Updates or removes the log channel.
 
 ## /manage presence
 
-<img align="right" style="width:450px; height:auto;" src="https://github.com/user-attachments/assets/af3f9259-6bec-4423-aef9-86eb4adda3f5" />
+<img align="right" style="width:450px; height:auto;" src="https://github.com/user-attachments/assets/8eac6ff1-dc78-4015-a77a-b1c89fde2a97" />
 
 Updates the bot's presence. Leave all fields empty to reload from the database.
 
@@ -151,22 +191,9 @@ Updates the bot's presence. Leave all fields empty to reload from the database.
 > - Update only activity: `manage.presence(null, activity)`
 > - Reload from database: `manage.presence()`
 
-## /manage reload-database
-
-Reloads data from the database. Necessary if one of the documents that get loaded while the bot loads were changed (for example `access.js` or `profile.js`). Category options are parsed dynamically using Autocomplete, based on the existing schemas.
-
-**Arguments:**
-
-1. <ins>schema</ins>: The database schema to reload.
-   - type: `Text`
-   - choices: change based on existing schemas, for example: `Access` / `Profile`
-
-> [!NOTE]
-> Plain message version: `manage.database(schema)`
-
 ## /manage state
 
-<img align="right" style="width:350px; height:auto;" src="https://github.com/user-attachments/assets/e3d3a7cb-aaad-43a4-843b-1586dfc26225" />
+<img align="right" style="width:300px; height:auto;" src="https://github.com/user-attachments/assets/c0bbe914-a8e4-47f0-a257-89bae39332be" />
 
 Updates the bot's state:
 
@@ -183,7 +210,7 @@ Updates the bot's state:
 > Plain message version: `manage.state(state)`
 
 > [!TIP]
-> To configure the presence that the bot has in each state head to [src/configs/constants.js](../src/config/constants.js).
+> To configure the presence that the bot has in each state head to [src/config/constants.js](../src/config/constants.js).
 
 # Test Commands
 
@@ -193,7 +220,7 @@ There are additional example commands in `src/commands/serverLocked/test`:
 - `/v1-examples`: Demonstrates the use of built-in builder utilities, such as embeds, buttons, and select menus.
 - `/v2-examples`: Demonstrates the use of builder utilities for V2 components, including text displays, sections, containers, and more.
 
-> [!Note]
+> [!NOTE]
 > For more details on the builder utilities, see [Builder Utilities](builder_utilities.md).
 
 # Help Command `help()`
@@ -202,31 +229,38 @@ Plain messages include an additional `help` command. This command accepts the na
 
 **help(manage)**
 
-<img style="width:600px; height:auto;" src="https://github.com/user-attachments/assets/f9efb138-3f07-46ca-80bb-4df22daa20c7" />
+<img style="width:600px; height:auto;" src="https://github.com/user-attachments/assets/3c2f5e51-4c9d-4690-bca3-5f460d021992" />
 
 **help(manage.presence)**
 
-<img style="width:600px; height:auto;" src="https://github.com/user-attachments/assets/c0271970-e3b6-44bd-8605-9df2dbb1664e" />
+<img style="width:600px; height:auto;" src="https://github.com/user-attachments/assets/c8802ef5-362f-4628-9503-0108b5b5cd91" />
 
 > [!TIP]
-> You can adjust the format of help command calls by adjusting the regexes in [`messageCreate.js`](../src/events/client/messageCreate.js).
+> You can tweak the format of help/command calls by adjusting the regexes in [`commandUtils.js`](../src/functions/utils/commandUtils.js).<br>
+> See [Interaction Handling](interaction_handling.md#message-create) for plain-message syntax and mention rules.
 
 > [!IMPORTANT]
 > Due to the format of the help command, having a `/help` slash command with no sub commands is not recommended as its behaviour is undefined.
 
 # Context Commands
 
-The bot has two built-in context commands:
+The bot has three built-in context commands:
 
 ## Message Context Command - `Inspect Message`
 
-Get meta data about a message.<br>
+Get metadata about a message.<br>
 To use, right-click or long-tap a **message** -> **Apps** -> **Inspect Message**.
 
 ## User Context Command - `Inspect User`
 
-Get meta data about a user.<br>
+Get metadata about a user.<br>
 To use, right-click or long-tap a **user** -> **Apps** -> **Inspect User**.
+
+## Message Context Command - `Inspect msg user`
+
+Get metadata about the **author** of a message.<br>
+Useful for webhook-authored messages, since regular user context menus cannot target the webhook "user".<br>
+To use, right-click or long-tap a **message** -> **Apps** -> **Inspect msg user**.
 
 # Buttons
 
@@ -245,6 +279,12 @@ await interaction.editReply({ content: "Ephemeral message", embeds: [embed] }); 
 await utilsLib.sendWithEphemeralToggle(interaction, { content: "Ephemeral message", embeds: [embed] }); //after
 ```
 
+> [!NOTE]
+> `payload` can be a string or the same object shape as `interaction.reply` / `interaction.editReply`.<br>
+> Hidden button ID: `toggle.hidden`<br>
+> Public button ID: `toggle.public`<br>
+> Both buttons only work for the user who ran the command.
+
 <p align="center">
   <img style="width:200px; height:auto;" src="https://github.com/user-attachments/assets/08feba33-c81f-497e-a6c2-476fbf8d05ec" />
 </p>
@@ -252,7 +292,11 @@ await utilsLib.sendWithEphemeralToggle(interaction, { content: "Ephemeral messag
 ## Dismiss Message
 
 Deletes the message it is attached to.<br>
-You can see how to use it in [src/functions/commands/test/testExample.js](../src/commands/serverLocked/test/testExample.js).
+You can see how to use it in [src/commands/serverLocked/test/testExample.js](../src/commands/serverLocked/test/testExample.js).
+
+> [!NOTE]
+> Button ID: `dismiss.msg`<br>
+> The button only works for the user who ran the command.
 
 <p align="center">
   <img style="width:120px; height:auto;" src="https://github.com/user-attachments/assets/c5857052-77d3-48da-bc10-51e08dea3710" />

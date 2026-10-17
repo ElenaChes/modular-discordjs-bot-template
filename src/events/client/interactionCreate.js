@@ -2,7 +2,6 @@
 const { Events, MessageFlags } = require("discord.js");
 const { createCommandContext } = require("../../commandContext/");
 const { CONTEXT_ORIGINS } = require("../../config/constants.js");
-const { errors } = require("../../config/info.json");
 //[Variables]
 const hidden = true; //ephemeral replies
 
@@ -11,7 +10,7 @@ module.exports = {
   name: Events.InteractionCreate,
   async execute(interaction, context) {
     if (!interaction) return;
-    const { client, utilsLib, runtimeLib } = context;
+    const { client, utilsLib, runtimeLib, info: { errors } } = context; //prettier-ignore
 
     //[Guards]
     if (!context.appLoaded) return await interactionSendError(interaction, errors.loadingError, context);

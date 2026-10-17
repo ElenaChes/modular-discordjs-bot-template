@@ -1,11 +1,10 @@
 //[Imports]
 const AsciiTable = require("ascii-table");
 const { CONTEXT_TYPES } = require("../../../config/constants.js");
-const { errors } = require("../../../config/info.json");
 
-module.exports = ({ client, utilsLib, runtimeLib, info }) => {
+module.exports = ({ client, utilsLib, runtimeLib, info: { errors }, info }) => {
   //[Wrapper for commands declarations and logic]
-  runtimeLib.wrapWithCatch = (fn, { errorMsg, fileName }) => {
+  runtimeLib.wrapWithCatch = (fn, { errorMsg, fileName } = {}) => {
     return async (commandContext, ...args) => {
       try {
         return await fn(commandContext, ...args);
@@ -29,7 +28,7 @@ module.exports = ({ client, utilsLib, runtimeLib, info }) => {
     }
   }
   //[Wrapper for command autocomplete]
-  runtimeLib.plainWrapWithCatch = (fn, { fileName }) => {
+  runtimeLib.plainWrapWithCatch = (fn, { fileName } = {}) => {
     return async (interaction, ...args) => {
       try {
         return await fn(interaction, ...args);
@@ -71,8 +70,9 @@ module.exports = ({ client, utilsLib, runtimeLib, info }) => {
       if (error) console.error(error);
 
       //[Log in discord]
+      if (info.appFlags?.testing) return; //skip discord log spam during smoke tests
       if (!info.logChannel) return;
-      const logChannel = client.channels.cache.get(info.logChannel);
+      const logChannel = await utilsLib.fetchChannel(info.logChannel);
       if (!logChannel) return;
       if (crash) msg += "\n" + utilsLib.colorDiscMsg(`${client.user.tag} crashed.`, "red"); //bot crashes on unhandled
       await logChannel.send(utilsLib.codeBlock(msg));

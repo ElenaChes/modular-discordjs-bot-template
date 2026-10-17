@@ -5,12 +5,16 @@ const labels = require("../../../config/labels");
 const { TOKEN } = process.env;
 //[Variables]
 let commandLogs = ""; //store where commands loaded
+let registeredCommands = {}; //{ [guildId|"global"]: [{ id, name }] }
 
 module.exports = (context) => {
   const { client, utilsLib, runtimeLib, info, commandsMap } = context;
 
   //[Run executed command]
   runtimeLib.registerCommands = async (reload = false) => {
+    //[Smoke tests] - never push slash commands to Discord
+    if (info.appFlags?.testing) return "Testing - skipped Discord registration";
+
     const { appLoaded, load } = context;
     if (!reload) return commandLogs; //fetch logs
 
@@ -20,7 +24,6 @@ module.exports = (context) => {
       //wait for handlers
       if (!appLoaded && load) {
         await load.commandsReady;
-        await load.databaseReady;
       }
       const actual = new Date();
       await loadCommands(); //force reload
@@ -43,6 +46,7 @@ module.exports = (context) => {
   };
 
   async function loadCommands() {
+    registeredCommands = {};
     const { global, guildLocked } = commandsMap;
     const categories = Object.keys(guildLocked).filter((category) => category !== labels.testFolderName);
     const table = new AsciiTable("Registered Commands")
@@ -60,10 +64,10 @@ module.exports = (context) => {
     //[Global commands]
     if (unregisterGlobal) {
       result = await register(rest, null, []);
-      message = result === true ? `\nGlobal slash Commands • Deleted.` : "";
+      message = result === true ? "\nGlobal slash Commands • Deleted." : "";
     } else if (global?.commands) {
       result = await register(rest, null, global.commands);
-      message = result === true ? `\nGlobal slash Commands • Loaded.` : "";
+      message = result === true ? "\nGlobal slash Commands • Loaded." : "";
     }
 
     //[Guild commands]
@@ -97,7 +101,8 @@ module.exports = (context) => {
       }
 
       //[Format logs]
-      if (result && !(unregisterPrivate || unregisterGuilds)) table.addRow(guildName, ...resultsRow); //loaded -> ✓
+      if (result && !(unregisterPrivate || unregisterGuilds))
+        table.addRow(guildName, ...resultsRow); //loaded -> ✓
       else table.addRow(guildName, ..."x".repeat(categories.length)); //didn't load -> x
       if (loadedTest) message = `\nTest Commands • Loaded in ${guildName}.` + message;
     }
@@ -118,4 +123,25 @@ module.exports = (context) => {
       return false;
     }
   }
+
+  //[Look up top-level command ID]
+  runtimeLib.fetchCommandID = async (name, guild) => {
+    if (!name) return null;
+    const key = guild?.id ?? "global";
+    const manager = guild?.commands ?? client.application.commands;
+
+    //not in cache, fetch and cache
+    if (!(key in registeredCommands)) {
+      const commands = await manager.fetch().catch(() => null);
+      if (commands) registeredCommands[key] = commands.map(({ id, name: cmdName }) => ({ id, name: cmdName }));
+    }
+    //check cache
+    const id = registeredCommands[key]?.find((cmd) => cmd.name === name)?.id ?? null;
+    if (id) return id; //found
+
+    if (key !== "global") {
+      return await runtimeLib.fetchCommandID(name, null); //not found, try global
+    }
+    return null; //final pass
+  };
 };

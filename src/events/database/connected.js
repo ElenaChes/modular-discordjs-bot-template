@@ -4,7 +4,7 @@ module.exports = {
   async execute(context) {
     const { appLoaded, utilsLib, runtimeLib, load } = context;
     
-    const msg = `Database connected.`;
+    const msg = "Database connected.";
     const { consoleMsg, discordMsg } = utilsLib.dualColorMsg(msg, "green");
     if (!appLoaded) {
       load?.addLogs(discordMsg);

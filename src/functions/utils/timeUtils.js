@@ -5,6 +5,7 @@ module.exports = ({ utilsLib, load }) => {
     minutes: 1000 * 60,
     hours: 1000 * 60 * 60,
     days: 1000 * 60 * 60 * 24,
+    weeks: 1000 * 60 * 60 * 24 * 7,
   };
   //[Convert time to milliseconds]
   utilsLib.timeToMilliseconds = (time, units) => {
@@ -14,16 +15,16 @@ module.exports = ({ utilsLib, load }) => {
     return +time * conversion;
   };
   //[Convert milliseconds to time]
-  utilsLib.millisecondsToTime = (ms, units = "") => {
+  utilsLib.millisecondsToTime = (ms, units = "", chop = 3) => {
     if (units) {
       const conversion = timeUnitToMs[units.toLowerCase()];
       if (!conversion) utilsLib.throwError(__filename, `Invalid time unit "${units}"`);
-      return utilsLib.chopNumber(+ms / conversion, 3);
+      return utilsLib.chopNumber(+ms / conversion, chop);
     }
     let time;
     let calculatedTime = ms;
     for (const [name, conversion] of Object.entries(timeUnitToMs)) {
-      calculatedTime = utilsLib.chopNumber(+ms / conversion, 3);
+      calculatedTime = utilsLib.chopNumber(+ms / conversion, chop);
       if (calculatedTime < 1) break;
       time = calculatedTime;
       units = name;
@@ -68,15 +69,29 @@ module.exports = ({ utilsLib, load }) => {
 
     //prettier-ignore
     switch (format) {
-      case "time": return `<t:${resultTimestamp}:t>`;
-      case "date": return `<t:${resultTimestamp}:d>`;
-      case "full": return `<t:${resultTimestamp}:t>, <t:${resultTimestamp}:d>`;
-      case "relative": return `<t:${resultTimestamp}:R>`;
+      case "t":
+      case "time": return `<t:${resultTimestamp}:t>`;// [13:45]
+      case "T": return `<t:${resultTimestamp}:T>`;// [13:45:00]
+      case "d":
+      case "date": return `<t:${resultTimestamp}:d>`;// [29/07/2026]
+      case "D": return `<t:${resultTimestamp}:D>`;// [29 July 2026]
+      case "f": return `<t:${resultTimestamp}:f>`;// [29 July 2026 13:45]
+      case "F": return `<t:${resultTimestamp}:F>`;// [Wednesday, 29 July 2026 13:45]
+      case "s": return `<t:${resultTimestamp}:s>`;// [29/07/2026 13:45]
+      case "S": return `<t:${resultTimestamp}:S>`;// [29/07/2026 13:45:00]
+      case "full": return `<t:${resultTimestamp}:t>, <t:${resultTimestamp}:d>`;// [13:45], [29/07/2026]
+      case "R":
+      case "relative": return `<t:${resultTimestamp}:R>`; // [in 2 hours]
       case "describe":
+        //Today: [13:45] ([in 2 hours])
+        //Not today: [13:45], [29/07/2026] ([in 2 hours])
         return tsIsToday()
           ? `<t:${resultTimestamp}:t>.\n(<t:${resultTimestamp}:R>)`
           : `<t:${resultTimestamp}:t>, <t:${resultTimestamp}:d>.\n(<t:${resultTimestamp}:R>)`;
+      case "dynamic":
       default:
+        //Today: [13:45]
+        //Not today: [13:45], [29/07/2026]
         return tsIsToday()
           ? `<t:${resultTimestamp}:t>`
           : `<t:${resultTimestamp}:t>, <t:${resultTimestamp}:d>`;

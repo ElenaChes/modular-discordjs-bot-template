@@ -6,7 +6,7 @@ const hidden = true;
 const access = "owner";
 
 //[/manage]: command
-module.exports = ({ info }) => ({
+module.exports = ({ utilsLib, info }) => ({
   data: new SlashCommandBuilder()
     .setName("manage")
     .setDescription("Configure the bot (owner only).")
@@ -16,9 +16,39 @@ module.exports = ({ info }) => ({
         .setName("commands")
         .setDescription("Bot's loaded commands.")
         //[/manage commands loaded]: command
-        .addSubcommand((subcommand) => subcommand.setName("loaded").setDescription("View the currently loaded commands."))
+        .addSubcommand((subcommand) => subcommand.setName("loaded").setDescription("View the bot's currently loaded commands."))
         //[/manage commands reload]: command
-        .addSubcommand((subcommand) => subcommand.setName("reload").setDescription("Reload bot's commands. (once in 10 minutes)"))
+        .addSubcommand((subcommand) =>
+          subcommand.setName("reload").setDescription("Reload bot's commands. (once in 10 minutes)"),
+        ),
+    )
+    //[/manage database]: group
+    .addSubcommandGroup((subcommand) =>
+      subcommand
+        .setName("database")
+        .setDescription("Database commands.")
+        //[/manage database export]: command
+        .addSubcommand((subcommand) =>
+          subcommand
+            .setName("export")
+            .setDescription("Backup the bot's data.")
+            .addStringOption((option) =>
+              option
+                .setName("schema")
+                .setDescription("The database schema to backup, leave empty to backup all.")
+                .setAutocomplete(true)
+                .setRequired(false),
+            ),
+        )
+        //[/manage database reload]: command
+        .addSubcommand((subcommand) =>
+          subcommand
+            .setName("reload")
+            .setDescription("Reload information from database.")
+            .addStringOption((option) =>
+              option.setName("schema").setDescription("The database schema to reload.").setAutocomplete(true).setRequired(true),
+            ),
+        ),
     )
     //[/manage extra]: group
     .addSubcommandGroup((subcommand) =>
@@ -36,9 +66,9 @@ module.exports = ({ info }) => ({
               option
                 .setName("role")
                 .setDescription("What role enables extra commands (across all servers)? Leave empty to clear.")
-                .setRequired(false)
-            )
-        )
+                .setRequired(false),
+            ),
+        ),
     )
     //[/manage log-channel]: group
     .addSubcommandGroup((subcommand) =>
@@ -57,9 +87,9 @@ module.exports = ({ info }) => ({
                 .setName("channel")
                 .setDescription("Bot's new log channel, leave empty to clear.")
                 .addChannelTypes(ChannelType.GuildText)
-                .setRequired(false)
-            )
-        )
+                .setRequired(false),
+            ),
+        ),
     )
     //[/manage presence]: command
     .addSubcommand((subcommand) =>
@@ -71,7 +101,7 @@ module.exports = ({ info }) => ({
             .setName("activity-type")
             .setDescription("What the bot is doing.")
             .setRequired(false)
-            .addChoices(...Object.entries(ACTIVITY_LABELS).map(([key, label]) => ({ name: label, value: Number(key) })))
+            .addChoices(...Object.entries(ACTIVITY_LABELS).map(([key, label]) => ({ name: label, value: Number(key) }))),
         )
         .addStringOption((option) => option.setName("activity").setDescription("Bot's new activity.").setRequired(false))
         .addStringOption((option) =>
@@ -79,17 +109,8 @@ module.exports = ({ info }) => ({
             .setName("status")
             .setDescription("Bot's new status.")
             .setRequired(false)
-            .addChoices(...Object.entries(STATUS_LABELS).map(([key, label]) => ({ name: label, value: key })))
-        )
-    )
-    //[/manage reload-database]: command
-    .addSubcommand((subcommand) =>
-      subcommand
-        .setName("reload-database")
-        .setDescription("Reload information from database.")
-        .addStringOption((option) =>
-          option.setName("schema").setDescription("The database schema to reload.").setAutocomplete(true).setRequired(true)
-        )
+            .addChoices(...Object.entries(STATUS_LABELS).map(([key, label]) => ({ name: label, value: key }))),
+        ),
     )
     //[/manage state]: command
     .addSubcommand((subcommand) =>
@@ -104,23 +125,30 @@ module.exports = ({ info }) => ({
             .addChoices(
               { name: "Maintenance", value: "maintenance" },
               { name: "Sleep", value: "sleep" },
-              { name: "Active", value: "active" }
-            )
-        )
+              { name: "Active", value: "active" },
+            ),
+        ),
     ),
 
   async autocomplete(interaction) {
-    const focusedValue = interaction.options.getFocused()?.toLowerCase();
+    const focusedValue = interaction.options.getFocused()?.toLowerCase() ?? "";
 
-    //[Existing MongoDB schemas]
-    const availableChoices = info.schemaNames;
-
-    //[Filter as user types]
-    const suggestions = availableChoices?.filter(({ name }) => name.toLowerCase().startsWith(focusedValue));
-    await interaction.respond(suggestions.length ? suggestions : [{ name: "No matches", value: "none" }]);
+    //[Schemas options]
+    const suggestions = utilsLib.filterOptions(info.schemaNames, focusedValue);
+    await interaction.respond(suggestions);
   },
-
   async execute(commandContext) {
-    await commandContext.runCommand(access, hidden);
+    const { subcommand, subcommandGroup } = commandContext;
+    const commandBranch = subcommandGroup ? `${subcommandGroup} ${subcommand}` : subcommand;
+    //defer DB/API commands
+    const defer = [
+      "commands reload",
+      "database export",
+      "database reload",
+      "presence",
+      "extra update",
+      "log-channel update",
+    ].includes(commandBranch);
+    await commandContext.runCommand(access, hidden, defer ? { defer: true } : {});
   },
 });

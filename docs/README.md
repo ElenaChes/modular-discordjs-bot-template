@@ -16,6 +16,7 @@ A dynamic and extensible bot featuring server-locked commands, role-based permis
 <details>
   <summary><h3>Content</h3></summary>
   
+- [Modular Discord.js Bot Template](#modular-discordjs-bot-template)
 - [Project Structure](#project-structure)
 - [Dependencies](#dependencies)
 - [Installation](#installation)
@@ -23,10 +24,14 @@ A dynamic and extensible bot featuring server-locked commands, role-based permis
     - [Minimal Required Permissions](#minimal-required-permissions)
   - [2. Set Up MongoDB](#2-set-up-mongodb)
   - [3. Environment Variables](#3-environment-variables)
-  - [4. Configure Access File](#4-configure-access-file)
-  - [5. Install Dependencies](#5-install-dependencies)
-  - [6. Start the Bot](#6-start-the-bot)
+  - [4. Install Dependencies](#4-install-dependencies)
+  - [5. Start the Bot](#5-start-the-bot)
+  - [6. Configure Access File](#6-configure-access-file)
   - [App Flags](#app-flags)
+    - [Flag environment variables](#flag-environment-variables)
+    - [Destructive Scripts](#destructive-scripts)
+    - [Permanent Flags via npm Scripts](#permanent-flags-via-npm-scripts)
+    - [Command-line Flags](#command-line-flags)
 - [App Features](#app-features)
   - [Roles and Permissions](#roles-and-permissions)
   - [Server Locked Commands](#server-locked-commands)
@@ -41,6 +46,7 @@ A dynamic and extensible bot featuring server-locked commands, role-based permis
   - [Built-in Utilities](#built-in-utilities)
   - [Adding New Files and Features](#adding-new-files-and-features)
   - [Logging and Error Handling](#logging-and-error-handling)
+  - [Testing](#testing)
 - [Acknowledgments](#acknowledgments)
 
 </details>
@@ -50,10 +56,11 @@ A dynamic and extensible bot featuring server-locked commands, role-based permis
 
 A quick overview of the `src` folders:
 
-- **commandContext/** - A command abstraction class. (see [Command Context](command_context.md) for details)
+- **commandContext/** - Command context factory (`createCommandContext`) and subclasses. (see [Command Context](command_context.md) for details)
 - **commands/** - Slash and context command declarations.
 - **components/** - Declarations and logic for buttons and select menus.
-- **config/** - Global configurations. (see [Configs and Database](configs_and_database.md))
+- **config/** - Global configurations (`constants.js`, `info.json`, `labels.js`, `constraints.json`). (see [Configs and Database](configs_and_database.md))
+  - **data/** - Optional file-backed data folder.
 - **events/** - Event listeners:
   - **client/** - Discord.js events.
   - **database/** - Mongoose events.
@@ -72,11 +79,12 @@ A quick overview of the `src` folders:
 Outside the `src` folder:
 
 - **templates/** - File templates for commands, components, schemas, and utilities.
+- **test/** - Command smoke test runner (see [Testing](testing.md))
 
 # Dependencies
 
-1. Node.js 22.14.0
-2. npm 10.1.0
+1. Node.js 22.14.0 (minimum)
+2. npm 10.1.0 (minimum)
 
 The app may work with other versions, but these are the versions that were used during development.
 
@@ -94,7 +102,7 @@ _(In the Developer Portal -> `Bot` tab -> scroll down)_
 
 - **Server Members Intent:** Required for member-based commands and role checks.
 - **Message Content Intent:** Required for plain message commands.<br>
-  _(Alternatively, you can disable plain message commands using the [`--no-messages`](#app-flags) flag.)_
+  _(Alternatively, you can disable plain message commands with [`NO_MESSAGES=true`](#app-flags) in `.env` or the [`--no-messages`](#app-flags) flag.)_
 
 **Invite Link Setup**
 
@@ -140,83 +148,139 @@ Rename `.env.example` to `.env` in the root directory of the project, then paste
 ```bash
 TOKEN=<Discord bot token>
 DBURL=mongodb+srv://<USERNAME>:<PASSWORD>@<CLUSTER>.mongodb.net/<DATABASE>?retryWrites=true&w=majority
+# Optional can also be set here (more on them in App Flags section)
 ```
 
-## 4. Configure Access File
-
-Create a document in your MongoDB database according to the schema in [`access.js`](configs_and_database.md#access-schema-accessjs).
-
-> [!IMPORTANT]
-> The `access.js` schema is critical for defining the bot's permissions and roles. Ensure that your **Discord account** and the bot's **testing server** IDs are included.
-
-## 5. Install Dependencies
+## 4. Install Dependencies
 
 ```
 npm i
 ```
 
-## 6. Start the Bot
+## 5. Start the Bot
 
-Start `index.js`.
+Start the app from the project root (`src/index.js`):
 
 ```
-node .
+npm start
 ```
+
+On first launch, if no Access document exists, the bot creates an empty one and logs a warning with an example payload. Owner and home-guild commands will not work until you fill in your IDs (next step). After editing Access while the bot is online, use [`/manage database reload`](built_in_commands.md#manage-database-reload) with schema `access`, or restart.
+
+## 6. Configure Access File
+
+Edit the Access document in MongoDB (or create one) according to [`src/schemas/access.js`](../src/schemas/access.js) (see [Access Schema](configs_and_database.md#access-schema-accessjs)).
+
+Minimum to recognize you as owner and unlock home-guild commands:
+
+```json
+{
+  "IDs": [
+    {
+      "label": "OWNER_ID",
+      "value": "<Discord user ID>",
+      "roles": ["owner"],
+      "idType": "user",
+      "listInAbout": true
+    },
+    {
+      "label": "HOME_GUILD",
+      "value": "<Discord server ID>",
+      "roles": ["homeGuild"],
+      "idType": "guild"
+    }
+  ],
+  "Aliases": []
+}
+```
+
+> [!IMPORTANT]
+> The access schema is critical for defining the bot's permissions and roles, so ensure that your **Discord account** and the bot's **testing server** IDs are included.<br>
+> The access document is treated as a **singleton** - creating multiple documents will result in unexpected behaviour.
 
 ## App Flags
 
-The bot supports several optional app flags to customize its behavior during launch.<br>
-Below is a list of the available flags:
+The bot supports optional flags to customize its behaviour during launch.<br>
+A few flags can live in `.env`. The rest are one-off via npm scripts or the CLI:
 
-**`--private`**
+### Flag environment variables
 
-- Bot will only register commands in servers with **bot's owners**.
-- For bot owners that want their bot to only operate in servers they're in.
+Add any of the following to your `.env` file (see [`.env.example`](../.env.example)), set the value to `true`, then run `npm start` as usual:
 
-**`--delete`**
+| Variable      | Effect                                                  |
+| ------------- | ------------------------------------------------------- |
+| `PRIVATE`     | Only register commands in servers with **bot's owners** |
+| `SILENT`      | Use **ephemeral** messages where possible               |
+| `GUILD_ONLY`  | Disable global commands in **DMs**                      |
+| `NO_MESSAGES` | Disables plain message commands                         |
 
-- Unregister all commands from **all servers** (except global commands).
-- Useful for removing all commands from the bot, such as deleting the test bot's commands to avoid clutter in the slash commands menu while it's offline.<br>
+Example:
+
+```bash
+PRIVATE=true
+SILENT=true
+```
+
+> [!NOTE]
+> Command-line flags override these when both are set.
+
+### Destructive Scripts
+
+To unregister commands use the dedicated npm scripts:
+
+```bash
+npm run unregisterGuilds
+```
+
+- Unregisters all commands from **all servers** (except global commands).
+- Useful for cleaning up a test bot's slash commands while it is offline.<br>
   (Intentionally keeps global commands since they take a while to refresh.)
 
-**`--delete-global`**
-
-- Unregister **global commands**.
-- If for any reason you wish to delete those.
-
-**`--silent`**
-
-- Use **ephemeral** messages where possible.
-- Useful for testing in servers where you worry about spam - note that responses to plain message commands **cannot** be ephemeral.
-
-**`--guild-only`**
-
-- Disable global commands in **DMs**.
-- Don't want the bot to respond to commands in private messages? That's the flag for you.
-
-**`--no-messages`**
-
-- Disable messageCreate event (disables plain message commands).
-- Useful for developers who cannot or prefer not to grant the bot the **MessageContent** permission.
-
----
-
-For example:
-
-```
-node . --private --silent
+```bash
+npm run unregisterGlobal
 ```
 
-The bot will only register commands in servers that have its owners, and will default to ephemeral responses for all slash commands and components.
+- Unregisters **global commands** only.
+
+### Permanent Flags via npm Scripts
+
+To always launch with a flag enabled, append it to the `start` or `prod` script in [`package.json`](../package.json):
+
+```json
+"start": "node --env-file=.env src/index.js --guild-only"
+```
+
+### Command-line Flags
+
+You can also pass flags directly when starting the bot. With `npm start`, place `--` before the flags so npm forwards them to the app:
+
+```bash
+npm start -- --private --silent
+```
+
+| Flag              | Effect                                                             |
+| ----------------- | ------------------------------------------------------------------ |
+| `--private`       | Only register commands in servers with **bot's owners**            |
+| `--delete`        | Unregister all guild commands (same as `npm run unregisterGuilds`) |
+| `--delete-global` | Unregister global commands (same as `npm run unregisterGlobal`)    |
+| `--silent`        | Use **ephemeral** messages where possible                          |
+| `--guild-only`    | Disable global commands in **DMs**                                 |
+| `--no-messages`   | Disable plain message commands                                     |
+
+> [!NOTE]
+> - `--guild-only` / `GUILD_ONLY` - don't want the bot in DMs? That's the flag for you.
+> - `--silent` / `SILENT` is useful when you worry about spam.
+> - Responses to plain message commands **cannot** be ephemeral.
+> - `--no-messages` / `NO_MESSAGES` - `messageCreate` still runs but returns early.
 
 # App Features
 
 ## Roles and Permissions
 
-The bot uses a MongoDB access configuration to link user and guild IDs to role groups, such as "owner", "homeGuild", "friendGroup", and more.<br>
+The bot uses a MongoDB access configuration to link user and guild IDs to role groups. The group names are customizable, for example: "owner", "homeGuild", "friendGroup", etc.<br>
 Each ID can belong to one or several groups. Learn more about roles in [Configs and Database](configs_and_database.md).
 
-This role-based approach lets you precisely control the bot's behavior for each environment. These roles define <ins>who</ins> can use which commands and <ins>where</ins> those commands are available.
+This role-based approach lets you precisely control the bot's behaviour for each environment. These roles define <ins>who</ins> can use which commands and <ins>where</ins> those commands are available.
 
 > [!NOTE]
 > The role system effectively transforms the bot from a single global Discord bot into a multi-environment platform, adapting its permissions and visibility to each user or server.
@@ -225,10 +289,10 @@ This role-based approach lets you precisely control the bot's behavior for each 
 
 The bot gives you fine-grained control over where each command is registered - allowing you to tailor its features to specific groups, servers, or contexts.
 
-- **User role commands** - register only in guilds that have <ins>members</ins> from a specific role group.
-- **Owner commands** - a stricter version of user role commands, available only where the bot's <ins>owner</ins>(s) are present.
-- **Guild role commands** - register in <ins>guilds</ins> that belong to a specific role group.
-- **Home guild commands** - a stricter version of guild role commands, available only in the the bot's "<ins>home</ins>" server(s) - typically used for testing.
+- **User role commands** - register only in guilds that have <ins>members</ins> from a specific role group (configure in `serverLocked/config.js`, for example `friends` + `guildHasRoleUsers` - not a fixed folder name).
+- **Owner commands** - a stricter version of user role commands, available only where the bot's <ins>owner</ins>(s) are present (built-in folder: `owner/`).
+- **Guild role commands** - register in <ins>guilds</ins> that belong to a specific role group (configure in `serverLocked/config.js`, for example `otherGuild` + `checkGuild` - not a fixed folder name).
+- **Home guild commands** - a stricter version of guild role commands, available only in the bot's "<ins>home</ins>" server(s) - typically used for testing (built-in folder: `homeGuild/`).
 - **Extra role commands** - register in guilds where the bot itself has a <ins>role</ins> with a predefined name.
 - **Test commands** - register in the home guild <ins>only if</ins> the bot instance is marked as a "test" bot.
 
@@ -247,11 +311,11 @@ Commands that don't match any of these conditions are "regular" by default - reg
 
 ## Slash and Plain Message Commands Support
 
-The bot supports both **slash commands** and **plain message commands**, handled through a unified Command Context class collection.
+The bot supports both **slash commands** and **plain message commands** through `createCommandContext` and related classes.<br>
+In other words, you write one command and it works for both styles (for example `/bot ping` and `bot.ping()`, or `help(manage.presence)` for option help).
 
-This abstraction converts `interactionCreate` and `messageCreate` events into the same type of class instance, so the command logic can stay simple and consistent regardless of how it was triggered.
-
-In other words, you write one command - and it automatically works for <ins>both</ins> slash and plain message command calls.
+You can choose whether plain message commands require a bot `@mention` for the bot to recognize that it was addressed and respond.<br>
+In **DMs**, the bot always treats the message as addressed to it.
 
 > [!NOTE]
 > More on the class [here](command_context.md).<br>
@@ -272,7 +336,7 @@ The bot will automatically parse it, extract its description, categorize it by f
 
 For a deeper understanding of the project, refer to the following detailed documentation files:
 
-<img align="right" style="width:450px; height:auto;" src="https://github.com/user-attachments/assets/db69420f-9d5a-4fc4-802d-ca481b3185eb" />
+<img align="right" style="width:450px; height:auto;" src="https://github.com/user-attachments/assets/8266ec6f-e709-4956-ab96-9cf527b5d427" />
 
 ### Configs and Database
 
@@ -318,6 +382,7 @@ For a deeper understanding of the project, refer to the following detailed docum
 - [Access Utilities (accessUtils.js)](built_in_utilities.md#access-utilities-accessutilsjs)
 - [File Utilities (fileUtils.js)](built_in_utilities.md#file-utilities-fileutilsjs)
 - [Message Utilities (messageUtils.js)](built_in_utilities.md#message-utilities-messageutilsjs)
+- [Command Utilities (commandUtils.js)](built_in_utilities.md#command-utilities-commandutilsjs)
 - [Parse Utilities (parseUtils.js)](built_in_utilities.md#parse-utilities-parseutilsjs)
 - [Text Utilities (textUtils.js)](built_in_utilities.md#text-utilities-textutilsjs)
 - [Time Utilities (timeUtils.js)](built_in_utilities.md#time-utilities-timeutilsjs)
@@ -342,10 +407,19 @@ For a deeper understanding of the project, refer to the following detailed docum
 - [Loading Logs (logTime)](logging_and_error_handling.md#loading-logs-logtime)
 - [Error Handling](logging_and_error_handling.md#error-handling)
 
+### Testing
+
+- [Intro](testing.md)
+- [How a Run Works](testing.md#how-a-run-works)
+- [Setup](testing.md#setup)
+- [Running Tests](testing.md#running-tests)
+- [Failures](testing.md#failures)
+- [Test Folder Structure](testing.md#test-folder-structure)
+
 # Acknowledgments
 
 This template was inspired by various Discord.js tutorials and resources.
 
 Notably, `Fusion Terror`'s Discord.js v14 tutorial series on YouTube provided the foundation for the bot's core structure. Unfortunately, the series is no longer available.
 
-Additionally, `Nathaniel-VFX`'s [Discord.js-v14-Command-Handlers](https://github.com/Nathaniel-VFX/Discord.js-v14-Command-Handlers) repository inspired the implementation of the loading log tables. Their repository offers a more lightweight but still modular bot structure - check it out for an alternative approach.
+`Nathaniel-VFX`'s [Discord.js-v14-Command-Handlers](https://github.com/Nathaniel-VFX/Discord.js-v14-Command-Handlers) inspired the loading log tables - a lighter modular structure, check it out if you want an alternative approach.

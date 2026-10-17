@@ -1,19 +1,50 @@
-//[Variables]
-const { about, color, errors } = require("../../../config/info.json");
-
-module.exports = ({ client, utilsLib, commandsLib, runtimeLib, info }) => {
-  const { wrapWithCatch } = runtimeLib;
+module.exports = ({ client, utilsLib, commandsLib, runtimeLib: { wrapWithCatch }, runtimeLib, info: { color }, info }) => {
+  const { about, aboutFields, errors } = info;
   //[/bot about]
   commandsLib.botAbout = wrapWithCatch(
     async function botAbout(interaction) {
-      const desc = about?.join("\n");
-      if (!desc) return interaction.reply('No "about" description was found in my config.');
+      //[Description]
+      const aboutLines = about?.length
+        ? await Promise.all(about.map((line) => utilsLib.replaceCommandRefs(line, interaction.guild)))
+        : null;
+      const desc = aboutLines?.join("\n") || null;
+
+      //[Fields]
+      const fields = [];
+      //parse aboutFields into fields
+      const aboutFieldsEntries = Object.entries(aboutFields);
+      if (aboutFieldsEntries.length) {
+        for (const [name, value] of aboutFieldsEntries) {
+          fields.push({ name, value: await utilsLib.replaceCommandRefs(value, interaction.guild), inline: true });
+        }
+      }
+      //parse aboutIDList into fields
+      const aboutIDs = utilsLib.getAboutIDList();
+      const aboutNames = [];
+      for (const userID of aboutIDs) {
+        let username = "?";
+        //get member nickname
+        const member = await utilsLib.fetchMember(userID, { interaction });
+        if (member) username = member.displayName;
+        //fallback to user globalName
+        else {
+          const user = await utilsLib.fetchUser(userID);
+          if (user) username = user.globalName || user.username;
+        }
+        aboutNames.push(username);
+      }
+      if (aboutNames.length) {
+        fields.push({ name: utilsLib.endPlural("Owner", aboutNames.length), value: aboutNames.join("\n") });
+      }
+
+      //[No description or fields]
+      if (!desc && !fields.length) return interaction.reply('No "about" description was found in my config.');
 
       //[Reply]
-      const embedMimic = utilsLib.makeEmbedMimic({ title: "About", desc, color: color.bot });
-      await interaction.reply({ components: [embedMimic], ...utilsLib.useV2 });
+      const embed = utilsLib.makeEmbed({ title: "About", desc, fields, color: color.bot });
+      await interaction.reply({ embeds: [embed] });
     },
-    { errorMsg: 'Couldn\'t find my "about".', fileName: __filename }
+    { errorMsg: 'Couldn\'t find my "about".', fileName: __filename },
   );
 
   //[/bot commands]
@@ -55,7 +86,7 @@ module.exports = ({ client, utilsLib, commandsLib, runtimeLib, info }) => {
       if (!commandContainers.length) return interaction.reply(`There are no commands in category "${category}".`);
       await utilsLib.batchSendComponents(commandContainers, interaction, { replyMsg: "Here are my commands!" });
     },
-    { errorMsg: "Couldn't find my commands.", fileName: __filename }
+    { errorMsg: "Couldn't find my commands.", fileName: __filename },
   );
 
   //[/bot ping]
@@ -92,6 +123,6 @@ module.exports = ({ client, utilsLib, commandsLib, runtimeLib, info }) => {
       const embed = utilsLib.makeEmbed({ title: "Ping", desc, fields, color: col });
       await interaction.editReply({ embeds: [embed] });
     },
-    { errorMsg: "Couldn't get my ping.", fileName: __filename }
+    { errorMsg: "Couldn't get my ping.", fileName: __filename },
   );
 };

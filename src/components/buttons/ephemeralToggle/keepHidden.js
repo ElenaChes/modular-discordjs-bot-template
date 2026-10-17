@@ -10,6 +10,7 @@ module.exports = ({ utilsLib }) => ({
     if (!interaction) return;
 
     const filteredPayload = utilsLib.stripEphemeralToggle(interaction.message);
+    delete filteredPayload.files; //skip re-uploading files
 
     //[Reply]
     await interaction.update(filteredPayload);

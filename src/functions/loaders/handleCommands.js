@@ -9,8 +9,7 @@ const contextConfigs = {};
 const lockedPermsConfigs = {};
 
 module.exports = (context) => {
-  const { client, utilsLib, runtimeLib, info, commandsMap, load } = context;
-  const { commands } = client;
+  const { client: { commands }, utilsLib, runtimeLib, info, commandsMap, load } = context; //prettier-ignore
   //[Mapping variables]
   const regularCommands = { commands: [], subCmdCount: 0 }; //default array
   const lockedFolderConfig = {}; //storing locked folder arrays & their counters
@@ -39,7 +38,8 @@ module.exports = (context) => {
         for (const lockedFolder of lockedFolders) {
           let check = lockedPermsConfigs[lockedFolder]; //locked command permission check
           if (!check) {
-            if (lockedFolder == labels.testFolderName) check = utilsLib.checkTestBotGuild; //test folder permission check
+            if (lockedFolder == labels.testFolderName)
+              check = utilsLib.checkTestBotGuild; //test folder permission check
             else utilsLib.throwError(__filename, `Missing a perms definition for "${lockedFolder}" in ./${fullPath}/config.js.`);
           }
           lockedFolderConfig[lockedFolder] = { commands: [], subCmdCount: 0, check };
@@ -72,9 +72,9 @@ module.exports = (context) => {
 
     //[Format logs]
     const table = new AsciiTable("Commands").setBorder("|", "=", "0", "0").setAlign(1, AsciiTable.CENTER);
-    table.addRow(`Top level commands`, topLvlCount || "0");
-    table.addRow(`Regular sub commands`, regularCommands.subCmdCount || "0");
-    table.addRow(`Context commands`, contextCount || "0");
+    table.addRow("Top level commands", topLvlCount || "0");
+    table.addRow("Regular sub commands", regularCommands.subCmdCount || "0");
+    table.addRow("Context commands", contextCount || "0");
     for (const [name, config] of Object.entries(lockedFolderConfig)) {
       table.addRow(`${utilsLib.capitalize(name)} sub commands`, config.subCmdCount || "0");
     }
@@ -119,9 +119,8 @@ module.exports = (context) => {
       switch (jsonCommand.type) {
         //[Slash command]
         case ChatInput:
-          saveSlashCommandInfo(jsonCommand, folder);
           topLvlCount++; //count top level
-          config.subCmdCount += jsonCommand.options?.length || 1; //count sub commands
+          config.subCmdCount += saveSlashCommandInfo(jsonCommand, folder); //count nested sub commands
           break;
         //[Context command]
         case User:
@@ -163,10 +162,11 @@ module.exports = (context) => {
     return desc;
   }
 
-  //[Save info for later]
+  //[Save info for later, returns sub command count]
   function saveSlashCommandInfo(command, category) {
     try {
       const lines = [];
+      let leafCount = 0;
 
       //[1 level deep] /<command>
       if (!hasSubCommandsOrGroups(command)) {
@@ -174,33 +174,38 @@ module.exports = (context) => {
           utilsLib.warn(
             "handleCommands",
             [
-              `Having a /help command with no sub commands is not recommended as its behaviour is undefined due to the plain message help command.`,
-              `If you're not using the default help command syntax "help(command.name)", feel free to ignore this warning.`,
-            ].join("\n")
+              "Having a /help command with no sub commands is not recommended as its behaviour is undefined due to the plain message help command.",
+              'If you\'re not using the default help command syntax "help(command.name)", feel free to ignore this warning.',
+            ].join("\n"),
           );
         lines.push(formatTitle(command.name)); //plain top level command
         lines.push(formatCommand([command.name], command.description)); //plain top level command
+        leafCount = 1; //top level command counts 1 sub command
       }
       //[2+ levels deep] /<command> <subgroup/subcommand> <?>
       else {
         lines.push(formatTitle(command.name, command.description)); //save title
         for (const sub of command.options) {
-          //[2 levels deep] /<command> <subgroup/subcommand>
-          if (!isSubcommandGroup(sub) || !hasSubCommands(sub)) {
+          //[2 levels deep] /<command> <subcommand>
+          if (isSubcommand(sub)) {
             lines.push(formatCommand([command.name, sub.name], sub.description));
+            leafCount++;
           }
           //[3 levels deep] /<command> <subgroup> <subcommand>
-          else {
-            for (const subsub of sub.options) {
+          else if (isSubcommandGroup(sub)) {
+            for (const subsub of sub.options || []) {
               lines.push(formatCommand([command.name, sub.name, subsub.name], subsub.description));
+              leafCount++;
             }
           }
         }
       }
       if (!info.commandDescs[category]) info.commandDescs[category] = {};
       info.commandDescs[category][command.name] = lines;
+      return leafCount;
     } catch (error) {
       console.error(error);
+      return 0;
     }
   }
   function saveContextCommand(command, desc) {
@@ -244,12 +249,12 @@ function formatCommand(names, desc, context = false) {
   if (!desc) return `> [__\`${slash}${names.join(" ")}\`__]`;
   return `> [__\`${slash}${names.join(" ")}\`__] - ${desc}`;
 }
+function isSubcommand(option) {
+  return option.type === Subcommand;
+}
 function isSubcommandGroup(option) {
   return option.type === SubcommandGroup;
 }
 function hasSubCommandsOrGroups(command) {
   return command.options?.some((option) => option.type === Subcommand || option.type === SubcommandGroup);
-}
-function hasSubCommands(command) {
-  return command.options?.some((option) => option.type === Subcommand);
 }

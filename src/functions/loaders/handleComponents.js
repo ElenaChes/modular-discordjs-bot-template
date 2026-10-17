@@ -2,8 +2,7 @@
 const AsciiTable = require("ascii-table"); //printable table
 
 module.exports = (context) => {
-  const { client, utilsLib, runtimeLib, load } = context;
-  const { buttons, selectMenus } = client;
+  const { client: { buttons, selectMenus }, utilsLib, runtimeLib, load } = context; //prettier-ignore
   //[Components map]
   const folderConfig = {
     buttons: { collection: buttons, counter: 0 },

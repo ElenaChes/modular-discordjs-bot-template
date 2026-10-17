@@ -2,16 +2,14 @@
 const { ComponentType } = require("discord.js");
 const ContextBase = require("./ContextBase.js");
 const { CONTEXT_TYPES } = require("../config/constants.js");
-const { errors } = require("../config/info.json");
 
 class ComponentContext extends ContextBase {
   //[Command information]
   customId;
 
   constructor(interaction, libs) {
-    super(libs);
+    super(libs, interaction);
     this.#parseInteractionData(interaction);
-    this._raw = interaction;
   }
 
   //[Parse data to instance]
@@ -22,6 +20,7 @@ class ComponentContext extends ContextBase {
 
     //context information
     this._helpers.assignInteractionProps(interaction);
+    if (interaction.values) this.values = interaction.values;
 
     //declaration & implementation
     this.#fetchComponentDeclaration();
@@ -50,8 +49,8 @@ class ComponentContext extends ContextBase {
         return interaction.isButton()
           ? CONTEXT_TYPES.Button
           : interaction.isStringSelectMenu()
-          ? CONTEXT_TYPES.StringSelectMenu
-          : null;
+            ? CONTEXT_TYPES.StringSelectMenu
+            : null;
     }
   }
 
@@ -62,7 +61,7 @@ class ComponentContext extends ContextBase {
       case CONTEXT_TYPES.Button:
         component = this._client.buttons.get(this.customId);
         if (component) this._command = component;
-        else this.commandError = errors.buttonError;
+        else this.commandError = this._info.errors.buttonError;
         break;
       case CONTEXT_TYPES.StringSelectMenu:
       case CONTEXT_TYPES.UserSelectMenu:
@@ -71,10 +70,10 @@ class ComponentContext extends ContextBase {
       case CONTEXT_TYPES.MentionableSelectMenu:
         component = this._client.selectMenus.get(this.customId);
         if (component) this._command = component;
-        else this.commandError = errors.menuError;
+        else this.commandError = this._info.errors.menuError;
         break;
       default:
-        this.commandError = errors.interactionError;
+        this.commandError = this._info.errors.interactionError;
     }
   }
 

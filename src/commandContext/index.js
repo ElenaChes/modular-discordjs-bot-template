@@ -30,7 +30,7 @@ function createCommandContext(origin, raw, libs, extra = {}) {
     case CONTEXT_ORIGINS.HelpMessageCreate:
       return new HelpContext(raw, libs, extra);
     default:
-      return utilsLib.throwError(__filename, `Unknown command origin "${origin}".`);
+      return libs?.utilsLib?.throwError(__filename, `Unknown command origin "${origin}".`);
   }
 }
 function isComponent(raw) {

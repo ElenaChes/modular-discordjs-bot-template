@@ -1,8 +1,6 @@
 //[Imports]
-const { MessageFlags, PermissionsBitField } = require("discord.js");
+const { MessageFlags } = require("discord.js");
 const { CONTEXT_TYPES } = require("../config/constants");
-//errors
-const { deny, errors } = require("../config/info.json");
 const commandExecErr = (type, name) => `Couldn't find declaration for ${type} '${name}'.`;
 const commandLogicErr = (name) => `Couldn't find function '${name}()'.`;
 
@@ -13,6 +11,7 @@ class ContextBase {
   _utilsLib;
   _commandsLib;
   _runtimeLib;
+  _info;
 
   //[Command information]
   type;
@@ -42,7 +41,7 @@ class ContextBase {
   //[Extra]
   #raw = null; //full interaction/message/etc
 
-  constructor(libs) {
+  constructor(libs, raw = null) {
     this._helpers = require("./helpers/commandBindings.js")(this, libs);
 
     const { client, utilsLib, commandsLib, runtimeLib, info } = libs;
@@ -50,9 +49,45 @@ class ContextBase {
     this._utilsLib = utilsLib;
     this._commandsLib = commandsLib;
     this._runtimeLib = runtimeLib;
+    this._info = info;
     this._forceState = info?.appState;
     this._forceSilent = info?.appFlags?.silent;
     if (this._forceSilent) this.setEphemeral(true);
+
+    this.#raw = raw;
+    this.#attachBooleanChecks();
+  }
+
+  //[Bind interaction type/guild checks]
+  #attachBooleanChecks() {
+    const methods = [
+      //[Type guards]
+      "isAutocomplete",
+      "isButton",
+      "isChannelSelectMenu",
+      "isChatInputCommand",
+      "isCommand",
+      "isContextMenuCommand",
+      "isMentionableSelectMenu",
+      "isMessageComponent",
+      "isMessageContextMenuCommand",
+      "isModalSubmit",
+      "isPrimaryEntryPointCommand",
+      "isRepliable",
+      "isRoleSelectMenu",
+      "isSelectMenu", //deprecated - prefer isStringSelectMenu/isAnySelectMenu
+      "isAnySelectMenu",
+      "isStringSelectMenu",
+      "isUserContextMenuCommand",
+      "isUserSelectMenu",
+      //[Guild checks]
+      "inGuild",
+      "inCachedGuild",
+      "inRawGuild",
+    ];
+    for (const method of methods) {
+      this[method] = () => this.#raw?.[method]?.() ?? false;
+    }
   }
 
   //[Runtime methods]
@@ -61,7 +96,8 @@ class ContextBase {
     return this.#checkUserPerms(access);
   }
   setEphemeral(hidden = true) {
-    if (this.type === CONTEXT_TYPES.PlainMessage) this.ephemeral = 0; //plain messages can't be ephemeral
+    if (this.type === CONTEXT_TYPES.PlainMessage)
+      this.ephemeral = 0; //plain messages can't be ephemeral
     else this.ephemeral = hidden || this._forceSilent ? MessageFlags.Ephemeral : 0;
   }
   //set commandsLib function name - needed for Context Menus
@@ -71,18 +107,24 @@ class ContextBase {
     return this;
   }
   //check access and set ephemeral - needed for Components
-  async prepareExecution(access, hidden, { userBound = false, roleId = null } = {}) {
+  async prepareExecution(access, hidden, { userBound = false, roleId = null, ownerOverride = false } = {}) {
+    if (!this.#allowedToRun()) return null; //bot is asleep
+
     this.setEphemeral(hidden);
+    //owner override check
+    const validOwnerOverride = ownerOverride ? this._utilsLib.checkOwnerAccess(this.user.id) : false;
+
     //access check
     const { valid, authError } = this.setAccess(access);
-    if (!valid) {
+    if (!valid && !validOwnerOverride) {
       await this.handleError({ message: authError });
       return null;
     }
     //user ownership check
     if (userBound) {
-      const boundUserId = await this.#getBoundUser();
-      if (!boundUserId || this.user.id !== boundUserId) {
+      const boundUser = await this._utilsLib.getMessageOwner(this.message);
+      const boundUserId = boundUser?.id;
+      if ((!boundUserId || this.user.id !== boundUserId) && !validOwnerOverride) {
         const msg = boundUserId ? `This button isn't for you, it belongs to <@${boundUserId}>.` : "This button can't be used.";
         await this.handleError({ message: msg });
         return null;
@@ -91,7 +133,7 @@ class ContextBase {
     //role check
     if (roleId) {
       const hasRole = this.member?.roles.cache.has(roleId);
-      if (!hasRole) {
+      if (!hasRole && !validOwnerOverride) {
         await this.handleError({ message: `You need the <@&${roleId}> role to interact with this button.` });
         return null;
       }
@@ -101,9 +143,8 @@ class ContextBase {
 
   //[Get command's declaration]
   async getCommand() {
-    if (this._forceState === "sleep" && !this.#stateChangeCommand()) {
-      return null; //bot is asleep
-    }
+    if (!this.#allowedToRun()) return null; //bot is asleep
+
     if (this.type === CONTEXT_TYPES.PlainMessage) {
       if (!this._command?.execute || !this._commandOptions) return null; //no code found -> treat as a typo
     }
@@ -142,19 +183,20 @@ class ContextBase {
     if (!this._commandLogic) {
       if (this.type === CONTEXT_TYPES.PlainMessage) return; //no code found -> treat as a typo
       const error = commandLogicErr(this._commandsLibsName);
-      return await this.handleError({ message: errors.commandError, error, location: "project structure" });
+      return await this.handleError({ message: this._info.errors.commandError, error, location: "project structure" });
     }
     await this._commandLogic(this);
   }
 
   //[Respond to user when something breaks]
-  async handleError({ message = errors.commandFailure, error = null, location = __filename } = {}) {
+  async handleError({ message, error = null, location = __filename } = {}) {
+    message ??= this._info.errors.commandFailure;
     this.setEphemeral(true); //errors hidden by default
 
     //[Reply to user]
     try {
       if (!this.replied) {
-        this.replyOrEditReply({ content: message, flags: this.ephemeral });
+        await this.replyOrEditReply({ content: message, flags: this.ephemeral });
       }
     } catch (error) {
       if (this.deferred || this.replied) await this.followUp({ content: message, flags: this.ephemeral });
@@ -177,39 +219,22 @@ class ContextBase {
         return { valid: true };
 
       case "admin": //failsafe (discord perms should be declared in command)
-        if (this.member?.permissions.has(PermissionsBitField.Flags.Administrator)) return { valid: true };
-        return { valid: false, authError: deny.admin };
+        if (this._utilsLib.checkUserPerms(this.member, "Administrator")) return { valid: true };
+        return { valid: false, authError: this._info.deny.admin };
 
       case "mod": //failsafe (discord perms should be declared in command)
-        if (this.member?.permissions.has(PermissionsBitField.Flags.ManageMessages)) return { valid: true };
-        return { valid: false, authError: deny.mod };
+        if (this._utilsLib.checkUserPerms(this.member, "ManageMessages")) return { valid: true };
+        return { valid: false, authError: this._info.deny.mod };
 
       default: //check access by user's roles
         if (this._utilsLib.checkAccess(this.user.id, access)) return { valid: true };
-        return { valid: false, authError: deny[access] || deny.default };
+        return { valid: false, authError: this._info.deny[access] || this._info.deny.default };
     }
   }
-  //get owner of a component (who the bot replied to)
-  async #getBoundUser() {
-    if (!this.message) return null;
-    //component on an interaction response
-    if (this.message.interaction) {
-      return this.message.interaction.user?.id;
-    }
-    //component on a plain message response
-    else if (this.message.reference?.messageId) {
-      try {
-        const refMsg = await this.message.fetchReference();
-        return refMsg?.author?.id ?? null;
-      } catch {} //referenced message deleted or inaccessible
-    }
-    return null;
-  }
-  //check command run is state changing command
-  #stateChangeCommand() {
-    if (!this._commandsLibsName) return false;
-    const lowerCaseName = this._commandsLibsName.toLowerCase();
-    return lowerCaseName.includes("manage") && lowerCaseName.includes("state");
+  //allow when awake, let [/manage state] run while asleep
+  #allowedToRun() {
+    if (this._forceState !== "sleep") return true;
+    return this._commandsLibsName === "manageState";
   }
 }
 

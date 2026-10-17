@@ -1,62 +1,36 @@
 //[Imports]
 const { ComponentType, MessageFlags } = require("discord.js");
 const { CONTEXT_TYPES } = require("../../config/constants");
+//[Variables]
+const { MAX_LEN_COMP_CONTENT, MAX_COMPS_IN_MSG, MAX_LEN_EMBED_CONTENT, MAX_EMBEDS_IN_MSG, MAX_COMPS_IN_ROW } = require("../../config/constraints.json"); //prettier-ignore
 
-module.exports = ({ client, utilsLib, info }) => {
-  const MAX_LEN_COMP_CONTENT = 4000;
-  const MAX_COMPS_IN_MSG = 10;
-  const MAX_LEN_EMBED_CONTENT = 6000;
-  const MAX_EMBEDS_IN_MSG = 10;
-
+module.exports = ({ utilsLib, info }) => {
   //[Get V2 flag]
   utilsLib.useV2 = { flags: MessageFlags.IsComponentsV2 };
 
+  //[Build discord message url]
+  utilsLib.messageUrl = (guildID, channelID, messageID) => `https://discord.com/channels/${guildID}/${channelID}/${messageID}`;
+
   //[Reply to interaction if it's not a plain message command]
-  utilsLib.replyIfNotPlain = async (payload, commandContext, { check = true, toggle = false }) => {
+  utilsLib.replyIfNotPlain = async (payload, commandContext, { check = true, toggle = false } = {}) => {
     if (commandContext.type === CONTEXT_TYPES.PlainMessage && check) return false;
-    if (toggle) await utilsLib.sendWithEphemeralToggle(commandContext, payload);
-    else await commandContext.replyOrEditReply(payload);
+    await replyOrToggle(payload, commandContext, { toggle });
     return true;
   };
+  async function replyOrToggle(payload, commandContext, { toggle = false } = {}) {
+    if (toggle) await utilsLib.sendWithEphemeralToggle(commandContext, payload);
+    else await commandContext.replyOrEditReply(payload);
+  }
 
   //[Handle sending a lot of components]
-  utilsLib.batchSendComponents = async (componentArray, commandContext, { channel, replyMsg, skipReply } = {}) => {
-    if (!componentArray?.length)
-      return await commandContext.replyOrEditReply(replyMsg || "Something went wrong while processing this response.");
-    if (!channel) channel = commandContext.channel;
-
-    //process array into batches (array of arrays)
-    const batches = redestributeItems(componentArray, getComponentLength, MAX_LEN_COMP_CONTENT, MAX_COMPS_IN_MSG);
-    let sentBatches = 0;
-
-    //[No replies]
-    if (skipReply) {
-      //now - send: first batch | later - send: rest of batches
-      await channel.send({ components: batches[0], ...utilsLib.useV2 });
-      sentBatches++;
-    }
-    //[With replies]
-    else {
-      //[Handle non ephemeral]
-      if (!commandContext.ephemeral) {
-        //now - reply: first batch | later - send: rest of batches
-        await commandContext.replyOrEditReply({ components: batches[0], ...utilsLib.useV2 });
-        sentBatches++;
-      }
-      //[Handle ephemeral]
-      else {
-        //now - reply (ephemeral): confirmation | later - send: all batches
-        if (batches.length > 1 || (replyMsg && !info.appFlags?.silent)) {
-          await commandContext.replyOrEditReply(replyMsg || "** **");
-        }
-        //now - reply (ephemeral): only batch
-        else return await commandContext.replyOrEditReply({ components: batches[0], ...utilsLib.useV2 });
-      }
-    }
-    //[Send rest of batches]
-    for (const components of batches.slice(sentBatches)) {
-      await channel.send({ components, ...utilsLib.useV2 });
-    }
+  utilsLib.batchSendComponents = async (componentArray, commandContext, options = {}) => {
+    await batchSendItems(componentArray, commandContext, options, {
+      getLength: getComponentLength,
+      maxLenChars: MAX_LEN_COMP_CONTENT,
+      maxInMsg: MAX_COMPS_IN_MSG,
+      buildPayload: (items) => ({ components: items, ...utilsLib.useV2 }),
+      addCropMsg: addCropMsgToLastComponent,
+    });
   };
   function getComponentLength(component) {
     if (!component) return 0;
@@ -75,43 +49,14 @@ module.exports = ({ client, utilsLib, info }) => {
   }
 
   //[Handle sending a lot of embeds]
-  utilsLib.batchSendEmbeds = async (embedArray, commandContext, { channel, replyMsg, skipReply } = {}) => {
-    if (!embedArray?.length)
-      return await commandContext.replyOrEditReply(replyMsg || "Something went wrong while processing this response.");
-    if (!channel) channel = commandContext.channel;
-
-    //process array into batches (array of arrays)
-    const batches = redestributeItems(embedArray, getEmbedLength, MAX_LEN_EMBED_CONTENT, MAX_EMBEDS_IN_MSG);
-    let sentBatches = 0;
-
-    //[No replies]
-    if (skipReply) {
-      //now - send: first batch | later - send: rest of batches
-      await channel.send({ embeds: batches[0] });
-      sentBatches++;
-    }
-    //[With replies]
-    else {
-      //[Handle non ephemeral]
-      if (!commandContext.ephemeral) {
-        //now - reply: first batch | later - send: rest of batches
-        await commandContext.replyOrEditReply({ embeds: batches[0] });
-        sentBatches++;
-      }
-      //[Handle ephemeral]
-      else {
-        //now - reply (ephemeral): confirmation | later - send: all batches
-        if (batches.length > 1 || (replyMsg && !info.appFlags?.silent)) {
-          await commandContext.replyOrEditReply(replyMsg || "** **");
-        }
-        //now - reply (ephemeral): only batch
-        else return await commandContext.replyOrEditReply({ embeds: batches[0] });
-      }
-    }
-    //[Send rest of batches]
-    for (const embeds of batches.slice(sentBatches)) {
-      await channel.send({ embeds: embeds });
-    }
+  utilsLib.batchSendEmbeds = async (embedArray, commandContext, options = {}) => {
+    await batchSendItems(embedArray, commandContext, options, {
+      getLength: getEmbedLength,
+      maxLenChars: MAX_LEN_EMBED_CONTENT,
+      maxInMsg: MAX_EMBEDS_IN_MSG,
+      buildPayload: (items) => ({ embeds: items }),
+      addCropMsg: addCropMsgToLastEmbed,
+    });
   };
   function getEmbedLength(embed) {
     return (
@@ -141,15 +86,116 @@ module.exports = ({ client, utilsLib, info }) => {
     return batches;
   }
 
+  //[Send batched embeds or components]
+  async function batchSendItems(itemArray, commandContext, options, config) {
+    const { channel, replyMsg, skipReply, toggle, crop, cropMsg } = options;
+    const { getLength, maxLenChars, maxInMsg, buildPayload, addCropMsg } = config;
+
+    if (!itemArray?.length)
+      return await commandContext.replyOrEditReply(replyMsg || "Something went wrong while processing this response.");
+
+    const targetChannel = channel || commandContext.channel;
+    let batches = redestributeItems(itemArray, getLength, maxLenChars, maxInMsg);
+    const hadOverflow = batches.length > 1;
+
+    //[Crop to first batch only]
+    if (crop) {
+      if (hadOverflow && cropMsg) addCropMsg(batches[0], cropMsg);
+      batches = [batches[0]];
+    }
+
+    let sentBatches = 0;
+
+    //[No replies]
+    if (skipReply) {
+      await targetChannel.send(buildPayload(batches[0]));
+      sentBatches++;
+    }
+    //[With replies]
+    else if (!commandContext.ephemeral) {
+      await replyOrToggle(buildPayload(batches[0]), commandContext, { toggle });
+      sentBatches++;
+    }
+    //[Ephemeral replies]
+    else if (crop || (batches.length === 1 && !(replyMsg && !info.appFlags?.silent))) {
+      return await replyOrToggle(buildPayload(batches[0]), commandContext, { toggle });
+    } else {
+      await commandContext.replyOrEditReply(replyMsg || "** **");
+    }
+
+    //[Send rest of batches]
+    if (!crop) {
+      for (const batch of batches.slice(sentBatches)) {
+        await targetChannel.send(buildPayload(batch));
+      }
+    }
+  }
+
+  //[Add crop message before existing embed footer]
+  function addCropMsgToLastEmbed(embeds, cropMsg) {
+    if (!embeds?.length || !cropMsg) return;
+    const last = embeds[embeds.length - 1];
+    const iconURL = last.data?.footer?.iconURL ?? null;
+    const existing = last.data?.footer?.text ?? "";
+    const text = existing ? `${cropMsg}\n${existing}` : cropMsg;
+    last.setFooter({ text, iconURL });
+  }
+
+  //[Add crop message before existing content on last component]
+  function addCropMsgToLastComponent(components, cropMsg) {
+    if (!components?.length || !cropMsg) return;
+    const lastDisplay = getLastTextDisplay(components[components.length - 1]);
+    if (!lastDisplay) return;
+    const existing = lastDisplay.data?.content ?? "";
+    lastDisplay.setContent(existing ? `${cropMsg}\n${existing}` : cropMsg);
+  }
+  function getLastTextDisplay(component) {
+    if (!component?.data) return null;
+    if (component.data.type === ComponentType.TextDisplay) return component;
+
+    const children = component.components;
+    if (!children?.length) return null;
+    for (let i = children.length - 1; i >= 0; i--) {
+      const found = getLastTextDisplay(children[i]);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  //[Batch buttons into rows]
+  utilsLib.batchButtonRows = (buttons) => {
+    if (!buttons?.length) return null;
+    const rows = [];
+    for (let i = 0; i < buttons.length; i += MAX_COMPS_IN_ROW) {
+      rows.push(utilsLib.makeRow(buttons.slice(i, i + MAX_COMPS_IN_ROW)));
+    }
+    return rows;
+  };
+
+  //[Get owner of a message - interaction response or plain reply]
+  utilsLib.getMessageOwner = async (message) => {
+    if (!message) return null;
+    const { interactionMetadata, interaction, reference } = message;
+    if (interactionMetadata?.user) return interactionMetadata?.user; //new API
+    if (interaction?.user) return interaction?.user; //deprecated and might be empty
+    if (reference?.messageId) {
+      try {
+        const refMsg = await message.fetchReference();
+        return refMsg?.author;
+      } catch {} //referenced message deleted or inaccessible
+    }
+    return null;
+  };
+
   //[Find message and author by messageID]
-  utilsLib.findMessage = async (messageId, channel, guild = null) => {
+  utilsLib.findMessage = async (messageID, channel, guild = null) => {
     try {
-      const message = await channel.messages.fetch(messageId);
+      const message = await utilsLib.fetchMessage(messageID, { channel });
       if (!message) return null;
 
       let author = message.author;
       if (guild) {
-        const member = guild.members.cache.get(author.id);
+        const member = await utilsLib.fetchMember(author.id, { guild });
         if (member) author = member;
       }
       return { message, author };

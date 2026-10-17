@@ -7,7 +7,7 @@ module.exports = ({}) => {
     {
       //schema fields...
     },
-    { versionKey: false }
+    { versionKey: false },
   );
 
   //[Register in database]

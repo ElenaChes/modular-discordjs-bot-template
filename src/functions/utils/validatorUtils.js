@@ -1,13 +1,23 @@
 //[Imports]
 const { MessageFlags } = require("discord.js");
 const labels = require("../../config/labels");
+//[Variables]
+const { MAX_LEN_DESC, MAX_LEN_EMBED_CONTENT } = require("../../config/constraints.json");
 
 module.exports = ({ utilsLib, info }) => {
+  //[Check valid lengths]
+  function checkLength(value, maxLen) {
+    return (typeof value === "number" ? value : (value?.length ?? 0)) < maxLen;
+  }
+  utilsLib.checkValidDescLength = (value = "") => checkLength(value, MAX_LEN_DESC);
+  utilsLib.checkValidContentLength = (value = "") => checkLength(value, MAX_LEN_EMBED_CONTENT);
+
   //[Check bot is test or production]
   utilsLib.isTestBot = () => info.appLabel === labels.testLabel;
 
   //[Check if bot is asleep]
   utilsLib.isBotAsleep = () => info.appState === "sleep"; //not allowed to respond to interactions/messages
+  utilsLib.isBotMaintenance = () => ["maintenance", "sleep"].includes(info.appState); //not allowed to respond to reactions
 
   //[Check if message flags are set to ComponentsV2]
   utilsLib.isComponentsV2 = (payload) => {
@@ -27,7 +37,7 @@ module.exports = ({ utilsLib, info }) => {
   };
 
   //[Check if bot can manage (give/remove) given role]
-  utilsLib.checkValidRole = (guild, { role, roleID }) => {
+  utilsLib.checkValidRole = (guild, { role, roleID } = {}) => {
     if (!role && !roleID) return false;
 
     const botMember = guild.members.me;

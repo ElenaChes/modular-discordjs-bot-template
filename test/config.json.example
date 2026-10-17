@@ -1,0 +1,13 @@
+{
+  "testData": {
+    "userId": "",
+    "guildId": "",
+    "channelId": "",
+    "messageId": "",
+    "roleId": "",
+    "otherUserId": "",
+    "otherChannelId": "",
+    "otherRoleId": ""
+  },
+  "skipCommands": []
+}

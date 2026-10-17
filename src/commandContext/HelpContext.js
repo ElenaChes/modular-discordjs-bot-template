@@ -13,7 +13,7 @@ class HelpContext extends ContextBase {
   _commandOptions;
 
   constructor(message, libs, extra) {
-    super(libs);
+    super(libs, message);
     getCmdOptions = require("./helpers/commandOptions.js")(this, libs).getCmdOptions;
 
     //check if command exists in current guild
@@ -22,7 +22,6 @@ class HelpContext extends ContextBase {
       .then((exists) => (this._slashDoesntExist = !exists));
 
     this.#parseMessageData(message, extra);
-    this._raw = message;
   }
 
   //[Parse data to instance]
