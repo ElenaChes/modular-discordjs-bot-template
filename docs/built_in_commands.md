@@ -38,7 +38,7 @@ The bot includes several built-in commands and components.
 
 <img align="right" style="width:400px; height:auto;" src="https://github.com/user-attachments/assets/22be04cc-59a5-4058-8d67-99c17bbe923b" />
 
-Provides the bot's about embed:
+Provides the bot's "about" embed:
 
 - **Description** from `about` in [`info.json`](../src/config/info.json).
 - **Extra fields** from `aboutFields` in `info.json` (key -> field name, value -> field value).
@@ -128,7 +128,7 @@ Reloads data from the database. Necessary if one of the documents that get loade
 
 ## /manage extra check
 
-Checks what the 'extra' role should be called.
+Checks what the "extra" role should be called.
 
 > [!NOTE]
 > Plain message version: `manage.extra.check()`
